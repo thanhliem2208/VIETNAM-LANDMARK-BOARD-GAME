@@ -1,0 +1,367 @@
+import { avatars, collectionSets, customBuildingRank, dailyCoins, diceSkins, equipment, highRollChance, pets, purchaseRequirement, ranks } from './equipment.ts';
+import type { Avatar, DiceSkin, EquipmentKind, Pet, Profile } from './equipment.ts';
+
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const format = new Intl.NumberFormat('vi-VN');
+
+export function mountPortal(onPage: (playing: boolean) => void, onProfile: (profile: Profile | null) => void) {
+  const portal = el('portal');
+  const form = el<HTMLFormElement>('auth-form');
+  const password = el<HTMLInputElement>('auth-password');
+  const submit = el<HTMLButtonElement>('auth-submit');
+  const switchMode = el<HTMLAnchorElement>('auth-switch');
+  const account = el<HTMLAnchorElement>('portal-account');
+  const wallet = el('wardrobe-wallet');
+  const items = el('wardrobe-items');
+  const setsContainer = el('collection-sets');
+  const setsCount = el('sets-count');
+  const themes = el('equipment-themes');
+  const notice = el('portal-notice');
+  const showcaseDialog = el<HTMLDialogElement>('showcase-dialog');
+  const showcaseCanvas = el<HTMLCanvasElement>('showcase-canvas');
+  const showcaseAction = el<HTMLButtonElement>('showcase-action');
+  const showcaseRoll = el<HTMLButtonElement>('showcase-roll');
+  const showcaseHint = el('showcase-hint');
+  let profile: Profile | null = null;
+  let kind: EquipmentKind = 'avatar';
+  let selectedTheme = '';
+  let selectedSet = '';
+  let mode = 'login';
+  let afterLogin = '#equipment';
+  let pending = false;
+  let showcaseCtrl: { dispose: () => void; roll: () => number } | undefined;
+  let showcaseItem: Avatar | DiceSkin | Pet | null = null;
+  const activeRoute = () => location.hash.slice(1);
+  const message = (content: string) => { notice.textContent = content; };
+
+  el('avatar-count').textContent = String(avatars.length);
+  el('dice-count').textContent = String(diceSkins.length);
+  el('pet-count').textContent = String(pets.length);
+
+  async function request(route: string, body?: object) {
+    const response = await fetch('./api/account/' + route, body && {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!response.headers.get('content-type')?.includes('application/json')) throw Error('Máy chủ tài khoản chưa hoạt động.');
+    const data = await response.json();
+    if (!response.ok) throw Error(data.message);
+    return data as Profile | null;
+  }
+
+  function itemActionState(item: Avatar | DiceSkin | Pet, itemKind: EquipmentKind) {
+    const owned = Boolean(profile?.owned.includes(item.id));
+    const equipped = profile?.[itemKind] === item.id;
+    const canAfford = (profile?.coins ?? 0) >= item.price;
+    const requirement = !owned
+      ? purchaseRequirement(itemKind, item.rank, profile?.owned ?? [], { wins: profile?.wins ?? 0, matches: profile?.matches ?? 0 })
+      : null;
+    const locked = Boolean(requirement && !requirement.met);
+    const label = equipped
+      ? 'Đang sử dụng'
+      : owned
+        ? 'Trang bị ngay'
+        : locked
+          ? 'Chưa đủ ĐK'
+          : item.price
+            ? 'Mua · ' + format.format(item.price) + ' xu'
+            : 'Miễn phí';
+    return { owned, equipped, canAfford, locked, requirement, label, disabled: equipped || (Boolean(profile) && !owned && (locked || !canAfford)) };
+  }
+
+  function kindOf(item: Avatar | DiceSkin | Pet): EquipmentKind {
+    return 'form' in item ? 'avatar' : 'petForm' in item ? 'pet' : 'dice';
+  }
+
+  function syncShowcaseAction() {
+    if (!showcaseItem || !showcaseDialog.open) return;
+    const itemKind = kindOf(showcaseItem);
+    const state = itemActionState(showcaseItem, itemKind);
+    showcaseAction.textContent = state.label;
+    showcaseAction.disabled = state.disabled;
+    showcaseAction.className = 'button showcase-dialog__action'
+      + (state.equipped ? ' equipment-card__action--equipped' : state.owned || !profile ? ' button--primary' : '');
+  }
+
+  function apply(value: Profile | null) {
+    profile = value;
+    account.textContent = profile ? profile.name : 'Đăng nhập';
+    account.href = profile ? '#equipment' : '#login';
+    onProfile(profile);
+    renderEquipment();
+    syncShowcaseAction();
+  }
+
+  async function preview(root: HTMLElement) {
+    const images = root.querySelectorAll<HTMLImageElement>('.equipment-card__image, .portal-hero__image');
+    if (!images.length) return;
+    try {
+      const { equipmentPreview } = await import('./previews.ts');
+      for (const image of images) {
+        const item = [...avatars, ...diceSkins, ...pets].find(entry => entry.id === image.dataset.item);
+        if (!image.isConnected || !item) continue;
+        image.src = equipmentPreview(item);
+        image.hidden = false;
+      }
+    } catch {}
+  }
+
+  async function openShowcase(id: string) {
+    const item = [...avatars, ...diceSkins, ...pets].find(entry => entry.id === id);
+    if (!item) return;
+    showcaseItem = item;
+    el('showcase-title').textContent = item.name;
+    el('showcase-rank').textContent = ranks[item.rank];
+    el('showcase-theme').textContent = item.theme;
+    showcaseDialog.dataset.rank = String(item.rank);
+    showcaseDialog.style.setProperty('--item-color', item.color);
+    showcaseRoll.hidden = kindOf(item) !== 'dice';
+    showcaseHint.textContent = 'Kéo để xoay 360°';
+    syncShowcaseAction();
+    showcaseCtrl?.dispose();
+    showcaseCtrl = undefined;
+    showcaseDialog.showModal();
+    try {
+      const { mountShowcase } = await import('./previews.ts');
+      if (showcaseDialog.open && showcaseItem?.id === item.id) {
+        showcaseCtrl = mountShowcase(showcaseCanvas, item);
+      }
+    } catch {}
+  }
+
+  function renderEquipment() {
+    el('show-avatars').setAttribute('aria-pressed', String(kind === 'avatar'));
+    el('show-dice').setAttribute('aria-pressed', String(kind === 'dice'));
+    el('show-pets').setAttribute('aria-pressed', String(kind === 'pet'));
+    themes.querySelectorAll<HTMLButtonElement>('.wardrobe__theme').forEach(btn => {
+      btn.setAttribute('aria-pressed', String((btn.dataset.theme ?? '') === selectedTheme));
+    });
+    wallet.innerHTML = profile
+      ? '<div class="wardrobe__balance"><span class="wardrobe__balance-label">' + profile.wins + ' thắng · ' + profile.matches + ' trận</span><strong class="wardrobe__coins">' + format.format(profile.coins) + ' Xu Di Sản</strong></div>'
+        + '<button class="button' + (profile.daily ? ' button--primary' : '') + ' wardrobe__daily" type="button" data-wallet="daily"' + (!profile.daily ? ' disabled' : '') + '>' + (profile.daily ? 'Nhận +' + dailyCoins + ' xu' : 'Đã nhận hôm nay') + '</button>'
+        + '<button class="button wardrobe__logout" type="button" data-wallet="logout">Đăng xuất</button>'
+      : '<a class="button button--primary" href="#register">Tạo tài khoản nhận 900 xu</a>';
+
+    const ownedIds = new Set(profile?.owned ?? []);
+    let unlockedSets = 0;
+    setsContainer.innerHTML = collectionSets.map(set => {
+      const members: string[] = [...set.avatars, ...set.dice, ...set.pets];
+      const ownedCount = members.filter(id => ownedIds.has(id)).length;
+      const done = ownedCount === members.length;
+      const active = selectedSet === set.id;
+      if (done) unlockedSets++;
+      return '<button class="set-card' + (done ? ' set-card--unlocked' : '') + (active ? ' set-card--active' : '') + '" type="button" data-set="' + set.id + '" aria-pressed="' + active + '" style="--set-color:' + set.color + '">'
+        + '<div class="set-card__top">'
+        + '<strong class="set-card__name">' + set.name + '</strong>'
+        + '<span class="set-card__badge">' + (done ? 'Đã mở khóa' : ownedCount + '/' + members.length) + '</span>'
+        + '</div>'
+        + '<span class="set-card__reward">' + set.title + (active ? ' · Đang lọc' : '') + '</span>'
+        + '<progress class="set-card__bar" max="' + members.length + '" value="' + ownedCount + '"></progress>'
+        + '</button>';
+    }).join('');
+    const activeSetObj = collectionSets.find(entry => entry.id === selectedSet);
+    setsCount.textContent = activeSetObj
+      ? 'Đang xem: ' + activeSetObj.name + ' · Bấm lại để xem tất cả'
+      : unlockedSets + '/' + collectionSets.length + ' bộ hoàn thành';
+
+    const byTier = (a: Avatar | DiceSkin | Pet, b: Avatar | DiceSkin | Pet) => a.rank - b.rank || a.price - b.price;
+    const renderCard = (item: Avatar | DiceSkin | Pet) => {
+      const itemKind = kindOf(item);
+      const state = itemActionState(item, itemKind);
+      const isAvatar = itemKind === 'avatar';
+      const isPet = itemKind === 'pet';
+      const perk = isAvatar
+        ? (item.rank >= customBuildingRank ? 'Nhà riêng 3D' : '')
+        : isPet
+          ? 'Đồng hành theo nhân vật'
+          : ('Tỉ lệ 5–6: ' + highRollChance(item.rank) + '%');
+      return '<article class="equipment-card equipment-card--rank-' + item.rank
+        + (state.equipped ? ' equipment-card--equipped' : '')
+        + (state.owned ? ' equipment-card--owned' : '')
+        + (isAvatar ? ' equipment-card--avatar' : isPet ? ' equipment-card--pet' : ' equipment-card--dice')
+        + '" style="--item-color:' + item.color + '">'
+        + '<button class="equipment-card__art" type="button" data-preview="' + item.id + '" aria-label="Xem 3D ' + item.name + '">'
+        + '<span class="equipment-card__glow" aria-hidden="true"></span>'
+        + '<span class="equipment-card__pedestal" aria-hidden="true"></span>'
+        + '<span class="equipment-card__rank">' + ranks[item.rank] + '</span>'
+        + (state.equipped ? '<span class="equipment-card__status">Đang dùng</span>' : '')
+        + '<img class="equipment-card__image" data-item="' + item.id + '" alt="" hidden>'
+        + '<span class="equipment-card__inspect" aria-hidden="true">360°</span>'
+        + '</button>'
+        + '<div class="equipment-card__info">'
+        + '<div class="equipment-card__meta">'
+        + '<h2 class="equipment-card__name">' + item.name + '</h2>'
+        + '<span class="equipment-card__theme">' + item.theme + '</span>'
+        + '</div>'
+        + (perk ? '<span class="equipment-card__perk">' + perk + '</span>' : '')
+        + (state.requirement
+          ? '<div class="equipment-card__reqs">' + state.requirement.checks.map(check =>
+            '<span class="equipment-card__req' + (check.met ? ' equipment-card__req--met' : '') + '">' + check.text + '</span>',
+          ).join('') + '</div>'
+          : '')
+        + '<button class="button equipment-card__action'
+        + (state.equipped ? ' equipment-card__action--equipped' : state.owned || (!profile && !state.locked) ? ' equipment-card__action--ready' : '')
+        + '" type="button" data-item="' + item.id + '"' + (state.disabled ? ' disabled' : '') + '>' + state.label + '</button>'
+        + '</div></article>';
+    };
+
+    if (activeSetObj) {
+      const setGroups: Array<{ title: string; list: (Avatar | DiceSkin | Pet)[] }> = [
+        {
+          title: 'Nhân vật',
+          list: activeSetObj.avatars
+            .map(id => avatars.find(entry => entry.id === id))
+            .filter((entry): entry is Avatar => Boolean(entry))
+            .sort(byTier),
+        },
+        {
+          title: 'Xúc xắc',
+          list: activeSetObj.dice
+            .map(id => diceSkins.find(entry => entry.id === id))
+            .filter((entry): entry is DiceSkin => Boolean(entry))
+            .sort(byTier),
+        },
+        {
+          title: 'Linh thú',
+          list: activeSetObj.pets
+            .map(id => pets.find(entry => entry.id === id))
+            .filter((entry): entry is Pet => Boolean(entry))
+            .sort(byTier),
+        },
+      ].filter(group => group.list.length > 0);
+      items.classList.add('wardrobe__items--grouped');
+      items.innerHTML = setGroups.map(group =>
+        '<section class="wardrobe__group">'
+        + '<div class="wardrobe__group-header">'
+        + '<h3 class="wardrobe__group-title">' + group.title + '</h3>'
+        + '<span class="wardrobe__group-count">' + group.list.length + '</span>'
+        + '</div>'
+        + '<div class="wardrobe__group-grid">' + group.list.map(renderCard).join('') + '</div>'
+        + '</section>'
+      ).join('');
+    } else {
+      items.classList.remove('wardrobe__items--grouped');
+      const list = [...equipment[kind]]
+        .filter(item => !selectedTheme || item.theme === selectedTheme)
+        .sort(byTier);
+      items.innerHTML = list.map(renderCard).join('');
+    }
+    if (activeRoute() === 'equipment') void preview(items);
+  }
+
+  function navigate() {
+    let route = activeRoute();
+    if (route === 'register' || route === 'login') {
+      if (profile) { location.hash = 'equipment'; return; }
+      mode = route;
+      const register = mode === 'register';
+      if (!el('portal-auth').hidden) password.value = '';
+      el('auth-title').textContent = submit.textContent = register ? 'Đăng ký' : 'Đăng nhập';
+      el('auth-intro').textContent = register ? 'Nhận 4 nhân vật, xúc xắc cơ bản và 900 Xu Di Sản.' : 'Mở lại tủ trang bị và ví Xu Di Sản của bạn.';
+      switchMode.href = register ? '#login' : '#register';
+      switchMode.textContent = register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký';
+      password.autocomplete = register ? 'new-password' : 'current-password';
+      route = 'auth';
+    }
+    const playing = route === 'play';
+    portal.hidden = playing;
+    el('portal-home').hidden = playing || route === 'auth' || route === 'equipment';
+    el('portal-auth').hidden = route !== 'auth';
+    el('portal-equipment').hidden = route !== 'equipment';
+    if (playing && showcaseDialog.open) showcaseDialog.close();
+    if (route === 'equipment') renderEquipment();
+    if (!el('portal-home').hidden) {
+      el<HTMLImageElement>('portal-art').dataset.item = 'dragon';
+      void preview(el('portal-home'));
+    }
+    message('');
+    onPage(playing);
+    window.scrollTo(0, 0);
+  }
+
+  async function update(control: HTMLButtonElement, route: string, data: object) {
+    if (pending) return;
+    pending = control.disabled = true;
+    message('');
+    try { apply(await request(route, data)); }
+    catch (error) { message(error instanceof Error ? error.message : 'Không thể kết nối máy chủ.'); }
+    finally { pending = control.disabled = false; syncShowcaseAction(); }
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    await update(submit, mode, data);
+    if (profile) {
+      form.reset();
+      location.hash = afterLogin;
+    }
+  });
+  wallet.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-wallet]');
+    if (button) void update(button, button.dataset.wallet!, {});
+  });
+  items.addEventListener('click', event => {
+    const previewBtn = (event.target as Element).closest<HTMLButtonElement>('[data-preview]');
+    if (previewBtn) {
+      void openShowcase(previewBtn.dataset.preview!);
+      return;
+    }
+    const button = (event.target as Element).closest<HTMLButtonElement>('.equipment-card__action');
+    if (!button) return;
+    if (!profile) { afterLogin = '#equipment'; location.hash = 'login'; return; }
+    const id = button.dataset.item!;
+    const targetItem = [...avatars, ...diceSkins, ...pets].find(entry => entry.id === id);
+    const targetKind = targetItem ? kindOf(targetItem) : kind;
+    void update(button, profile.owned.includes(id) ? 'equip' : 'buy', { kind: targetKind, id });
+  });
+  showcaseAction.addEventListener('click', () => {
+    if (!showcaseItem || showcaseAction.disabled) return;
+    if (!profile) {
+      showcaseDialog.close();
+      afterLogin = '#equipment';
+      location.hash = 'login';
+      return;
+    }
+    const itemKind = kindOf(showcaseItem);
+    void update(showcaseAction, profile.owned.includes(showcaseItem.id) ? 'equip' : 'buy', { kind: itemKind, id: showcaseItem.id });
+  });
+  showcaseRoll.addEventListener('click', () => {
+    if (!showcaseCtrl || showcaseRoll.hidden) return;
+    const value = showcaseCtrl.roll();
+    showcaseHint.textContent = 'Tung được ' + value + ' · Kéo để xoay 360°';
+  });
+  el('showcase-close').addEventListener('click', () => showcaseDialog.close());
+  showcaseDialog.addEventListener('close', () => {
+    showcaseCtrl?.dispose();
+    showcaseCtrl = undefined;
+    showcaseItem = null;
+  });
+  showcaseDialog.addEventListener('click', event => {
+    if (event.target === showcaseDialog) showcaseDialog.close();
+  });
+  el('show-avatars').addEventListener('click', () => { kind = 'avatar'; selectedSet = ''; renderEquipment(); });
+  el('show-dice').addEventListener('click', () => { kind = 'dice'; selectedSet = ''; renderEquipment(); });
+  el('show-pets').addEventListener('click', () => { kind = 'pet'; selectedSet = ''; renderEquipment(); });
+  setsContainer.addEventListener('click', event => {
+    const card = (event.target as Element).closest<HTMLButtonElement>('[data-set]');
+    if (!card) return;
+    const setId = card.dataset.set ?? '';
+    selectedSet = selectedSet === setId ? '' : setId;
+    renderEquipment();
+  });
+  themes.addEventListener('click', event => {
+    const btn = (event.target as Element).closest<HTMLButtonElement>('.wardrobe__theme');
+    if (!btn) return;
+    selectedTheme = btn.dataset.theme ?? '';
+    selectedSet = '';
+    renderEquipment();
+  });
+  window.addEventListener('hashchange', navigate);
+  window.addEventListener('heritage:match', event => {
+    if (!profile) return;
+    const won = Boolean((event as CustomEvent<{ won?: boolean }>).detail?.won);
+    void request('match', { won }).then(apply).catch(() => {});
+  });
+  navigate();
+  void request('profile').then(apply).catch(() => {});
+}
