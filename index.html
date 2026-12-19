@@ -1,0 +1,119 @@
+<!doctype html>
+<html class="game-page" lang="vi">
+  <head class="game-page__head">
+    <meta class="game-page__metadata" charset="UTF-8">
+    <meta class="game-page__metadata" name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta class="game-page__metadata" name="theme-color" content="#101a17">
+    <link class="game-page__favicon" rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title class="game-page__title">Hành Trình Di Sản Việt Nam</title>
+  </head>
+  <body class="game-page__body">
+    <header class="site-header">
+      <div class="site-header__brand">
+        <span class="site-header__mark" aria-hidden="true"><i class="icon" data-lucide="compass"></i></span>
+        <div class="site-header__identity">
+          <h1 class="site-header__title">Hành Trình Di Sản</h1>
+          <span class="site-header__subtitle">VIỆT NAM</span>
+        </div>
+      </div>
+      <div class="site-header__match">
+        <i class="icon" data-lucide="flag" aria-hidden="true"></i>
+        <span class="site-header__round" id="round"></span>
+      </div>
+      <nav class="site-header__tools" aria-label="Công cụ ván chơi">
+        <button class="button button--header" id="new-game" type="button"><i class="icon" data-lucide="plus" aria-hidden="true"></i><span class="button__label">Ván mới</span></button>
+        <button class="button button--icon" id="guide" type="button" aria-label="Luật chơi" title="Luật chơi"><i class="icon" data-lucide="book-open" aria-hidden="true"></i></button>
+        <button class="button button--icon" id="settings" type="button" aria-label="Cài đặt" title="Cài đặt"><i class="icon" data-lucide="settings" aria-hidden="true"></i></button>
+      </nav>
+    </header>
+    <main class="game-layout">
+      <section class="board-view" id="board-view" aria-label="Bàn cờ di sản">
+        <div class="board-view__scene" id="scene">
+          <canvas class="board-view__canvas" id="board-canvas" aria-hidden="true"></canvas>
+          <div class="board-view__markers" id="markers" aria-label="Các ô bàn cờ"></div>
+          <div class="board-view__loading" id="scene-status" role="status">Đang dựng bàn cờ…</div>
+        </div>
+        <div class="board-heading">
+          <div class="board-heading__mode"><span class="board-heading__dot" aria-hidden="true"></span><span class="board-heading__label" id="mode-label"></span></div>
+          <h2 class="board-heading__title">Bàn cờ di sản</h2>
+        </div>
+        <div class="camera-controls" id="camera-controls" aria-label="Góc nhìn bàn cờ">
+          <button class="button button--icon camera-controls__button" type="button" data-camera="in" title="Phóng to" aria-label="Phóng to"><i class="icon" data-lucide="plus" aria-hidden="true"></i></button>
+          <button class="button button--icon camera-controls__button" type="button" data-camera="out" title="Thu nhỏ" aria-label="Thu nhỏ"><i class="icon" data-lucide="minus" aria-hidden="true"></i></button>
+          <button class="button button--icon camera-controls__button" type="button" data-camera="reset" title="Đặt lại góc nhìn" aria-label="Đặt lại góc nhìn"><i class="icon" data-lucide="scan" aria-hidden="true"></i></button>
+        </div>
+        <div class="board-legend" id="legend" aria-label="Màu các vùng"></div>
+      </section>
+      <aside class="game-sidebar" aria-label="Thông tin ván chơi">
+        <section class="player-section" aria-labelledby="players-title">
+          <h2 class="panel-title" id="players-title"><i class="icon" data-lucide="users" aria-hidden="true"></i> Người chơi</h2>
+          <div class="player-section__list" id="players"></div>
+        </section>
+        <section class="turn-panel" aria-labelledby="turn-title">
+          <div class="turn-panel__heading">
+            <i class="icon" data-lucide="dice-5" aria-hidden="true"></i>
+            <h2 class="turn-panel__title" id="turn-title">Hành động</h2>
+            <span class="turn-panel__dice" id="dice-score" hidden></span>
+          </div>
+          <div class="turn-panel__context" aria-live="polite" aria-atomic="true">
+            <p class="turn-panel__status" id="turn-status"></p>
+            <p class="turn-panel__hint" id="turn-hint"></p>
+          </div>
+          <div class="turn-panel__actions" id="turn-actions"></div>
+        </section>
+        <section class="mission" aria-labelledby="mission-title">
+          <h2 class="panel-title" id="mission-title"><i class="icon" data-lucide="map" aria-hidden="true"></i> Nhiệm vụ</h2>
+          <div class="mission__body">
+            <i class="icon mission__icon" data-lucide="mountain" aria-hidden="true"></i>
+            <div class="mission__text"><strong class="mission__name">Dấu chân di sản</strong><span class="mission__goal">Ghé 3 địa danh khác nhau</span></div>
+            <span class="mission__count" id="mission-count"></span>
+          </div>
+          <progress class="mission__progress" id="mission-progress" max="3" value="0" aria-label="Tiến độ Dấu chân di sản"></progress>
+        </section>
+        <section class="journey-log" aria-labelledby="log-title">
+          <h2 class="panel-title" id="log-title"><i class="icon" data-lucide="scroll-text" aria-hidden="true"></i> Nhật ký hành trình</h2>
+          <ol class="journey-log__list" id="log"></ol>
+        </section>
+      </aside>
+    </main>
+    <dialog class="game-dialog" id="setup-dialog" aria-labelledby="setup-title">
+      <form class="game-dialog__form" id="setup-form">
+        <div class="game-dialog__header"><h2 class="game-dialog__title" id="setup-title">Ván mới</h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
+        <label class="game-dialog__field">Đối thủ<select class="game-dialog__select" name="opponent"><option class="game-dialog__option" value="bot">Chơi với máy</option><option class="game-dialog__option" value="local">Hai người cùng máy</option></select></label>
+        <label class="game-dialog__field">Luật kết thúc<select class="game-dialog__select" name="mode" id="mode-options"></select></label>
+        <label class="game-dialog__field">Nhân vật của Người chơi 1<select class="game-dialog__select" name="character" id="character-options"></select></label>
+        <p class="game-dialog__detail" id="character-skill"></p>
+        <p class="game-dialog__detail" id="replace-save">Bắt đầu ván mới sẽ thay thế ván lưu hiện tại.</p>
+        <button class="button button--primary" type="submit"><i class="icon" data-lucide="play" aria-hidden="true"></i> Bắt đầu</button>
+      </form>
+    </dialog>
+    <dialog class="game-dialog" id="settings-dialog" aria-labelledby="settings-title">
+      <div class="game-dialog__header"><h2 class="game-dialog__title" id="settings-title">Cài đặt</h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
+      <label class="game-dialog__field">Âm lượng <input class="game-dialog__range" type="range" id="volume" min="0" max="1" step="0.05"></label>
+      <label class="game-dialog__field">Chất lượng 3D<select class="game-dialog__select" id="quality"><option class="game-dialog__option" value="low">Thấp</option><option class="game-dialog__option" value="medium">Trung bình</option><option class="game-dialog__option" value="high">Cao</option></select></label>
+      <label class="game-dialog__check"><input class="game-dialog__checkbox" type="checkbox" id="reduced-motion"> Giảm chuyển động</label>
+      <label class="game-dialog__check"><input class="game-dialog__checkbox" type="checkbox" id="flat-board"> Dùng bàn cờ 2D</label>
+    </dialog>
+    <dialog class="game-dialog" id="guide-dialog" aria-labelledby="guide-title">
+      <div class="game-dialog__header"><h2 class="game-dialog__title" id="guide-title">Luật chơi</h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
+      <ol class="game-dialog__rules">
+        <li class="game-dialog__rule">Tung một xúc xắc, đi theo thứ tự ô và nhận 200 vàng khi đi qua Xuất phát.</li>
+        <li class="game-dialog__rule">Mua địa danh chưa có chủ hoặc bỏ qua. Nếu địa danh của đối thủ, bạn trả phí theo cấp của địa danh.</li>
+        <li class="game-dialog__rule">Mỗi lượt, bạn được nâng cấp một địa danh mình sở hữu, tối đa cấp 3.</li>
+        <li class="game-dialog__rule">Thẻ hành trình có thể cộng vàng, trừ vàng, tăng danh tiếng hoặc chuyển bạn sang ô khác.</li>
+        <li class="game-dialog__rule">Khi hết vòng, điểm bằng vàng trừ nợ, cộng giá trị tài sản và 75 điểm cho mỗi danh tiếng. Ở chế độ loại trực tiếp, người không đủ vàng trả phí sẽ thua ngay.</li>
+      </ol>
+      <button class="button button--primary game-dialog__practice" id="start-practice" type="button"><i class="icon" data-lucide="play" aria-hidden="true"></i>Chơi thử một lượt</button>
+    </dialog>
+    <dialog class="game-dialog" id="tile-dialog" aria-labelledby="tile-title">
+      <div class="game-dialog__header"><h2 class="game-dialog__title" id="tile-title"></h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
+      <div class="game-dialog__content" id="tile-detail"></div>
+    </dialog>
+    <dialog class="game-dialog" id="result-dialog" aria-labelledby="result-title">
+      <div class="game-dialog__header"><h2 class="game-dialog__title" id="result-title"></h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
+      <div class="game-dialog__content" id="result-detail"></div>
+      <button class="button button--primary" id="replay" type="button"><i class="icon" data-lucide="rotate-ccw" aria-hidden="true"></i> Chơi lại</button>
+    </dialog>
+    <script class="game-page__script" type="module" src="/src/main.ts"></script>
+  </body>
+</html>

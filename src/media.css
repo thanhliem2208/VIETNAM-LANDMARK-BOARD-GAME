@@ -1,0 +1,47 @@
+@media (max-width: 1199px) {
+  .game-page { --sidebar: 18rem; }
+  .game-sidebar { padding: 1rem; }
+  .board-heading { top: 1.4rem; left: 1.25rem; }
+  .camera-controls { top: 1.4rem; right: 1rem; }
+}
+
+@media (max-width: 991px) {
+  .game-page { --sidebar: 16rem; }
+  .site-header { padding-inline: 1rem; }
+  .tile-marker { font-size: .61rem; }
+}
+
+@media (max-width: 768px) {
+  .game-layout { grid-template-columns: minmax(0, 1fr); }
+  .board-view { min-block-size: clamp(26rem, 62dvh, 43rem); }
+  .game-sidebar { display: grid; grid-template-columns: 1fr 1fr; border-left: 0; border-top: 1px solid var(--line); }
+  .mission { padding-bottom: 0; border-bottom: 0; }
+  .camera-controls { top: auto; bottom: 4.1rem; right: .68rem; }
+}
+
+@media (max-width: 575px) {
+  .site-header { grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .55rem; padding: .58rem .7rem; }
+  .site-header__match { grid-row: 2; grid-column: 1 / -1; justify-self: start; padding: .23rem .42rem; }
+  .site-header__tools { gap: .3rem; }
+  .site-header__mark { padding: .36rem; }
+  .site-header__tools .button { padding: .45rem; min-inline-size: 2.31rem; min-block-size: 2.31rem; }
+  .site-header__brand { gap: .41rem; }
+  .site-header__title { font-size: .96rem; }
+  .site-header__subtitle { font-size: .59rem; }
+  .board-view { min-block-size: clamp(23rem, 53dvh, 34rem); }
+  .board-heading { inset: .72rem auto auto .75rem; }
+  .board-heading__title { font-size: 1.48rem; }
+  .board-legend { inset: auto .4rem .5rem; gap: .32rem .55rem; padding: .42rem .5rem; font-size: .62rem; }
+  .camera-controls { bottom: 2.7rem; gap: .22rem; }
+  .camera-controls__button { min-inline-size: 2rem; min-block-size: 2rem; padding: .34rem; }
+  .tile-marker { padding: .23rem .25rem; }
+  .tile-marker .tile-marker__label { display: none; }
+  .tile-marker--landmark .tile-marker__label, .board-view--flat .tile-marker__label { display: inline; }
+  .board-view--flat .board-view__markers { inset: 24% 4% 24%; }
+  .game-sidebar { grid-template-columns: minmax(0, 1fr); padding: .85rem; }
+  .turn-panel { grid-row: 1; }
+  .player-section__list { grid-template-columns: 1fr 1fr; }
+  .player-card { grid-template-columns: auto minmax(0, 1fr); gap: .39rem; }
+  .player-card__stats { grid-column: 2; display: flex; gap: .35rem; }
+  .player-card__avatar { padding: .36rem; }
+}
