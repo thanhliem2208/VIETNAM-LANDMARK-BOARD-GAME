@@ -11,7 +11,7 @@ import {
   MeshStandardMaterial,
   OctahedronGeometry,
   OrthographicCamera,
-  PCFShadowMap,
+  PCFSoftShadowMap,
   PMREMGenerator,
   Raycaster,
   Scene,
@@ -259,7 +259,7 @@ function createTileTexture(index: number, scale = 1000) {
 
   const texture = new CanvasTexture(texCanvas);
   texture.colorSpace = SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 4;
   texture.needsUpdate = true;
   return texture;
 }
@@ -374,7 +374,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
   pmrem.dispose();
   scene.environment = envMap;
   scene.environmentIntensity = 0.52;
-  renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.14;
 
@@ -392,6 +392,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     camera.position.x += controls.target.x - x;
     camera.position.y += controls.target.y - y;
     camera.position.z += controls.target.z - z;
+    markersDirty = true;
   });
 
   scene.add(new HemisphereLight(0xfff1dc, 0x628c88, 2.0));
@@ -576,6 +577,9 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
   let visible = true;
   let lost = false;
   let frame = 0;
+  let lastRenderTime = 0;
+  let markersDirty = true;
+  let markersInitialized = false;
   let burst: { index: number; start: number } | undefined;
   let moneyFX: { from: [number, number]; to: [number, number]; count: number; start: number } | undefined;
   let animation: { transition: Transition; start: number; resolve: () => void } | undefined;
@@ -603,6 +607,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     piece.position.set(x + (player % 2 - 0.5) * 0.56, 0.24, z + (Math.floor(player / 2) - 0.5) * 0.56);
   }
   function fit() {
+    markersDirty = true;
     width = Math.max(1, canvas.clientWidth);
     height = Math.max(1, canvas.clientHeight);
     const aspect = width / height;
@@ -618,8 +623,9 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
   }
   function setGame(state: Game) {
     game = state;
+    markersDirty = true;
     const nextScale = state.budget === 10 ? 5000 : state.budget === 5 ? 2500 : 1000;
-    if (nextScale !== activeScale) {
+    if (nextScale !== activeScale && nextScale > activeScale) {
       activeScale = nextScale;
       faceMaterials.forEach((mat, index) => {
         const old = tileTextures[index];
@@ -809,23 +815,53 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     }
     if (!reduced) charFX.update(time);
     renderer.render(scene, camera);
-    markers.forEach((marker, index) => {
-      const [x, z] = path[index];
-      const [nx, nz] = outerNormals[index];
-      const owned = Boolean(game?.properties[index]);
-      const pushOut = owned ? -0.44 : 0;
-      projected.set(x + nx * pushOut, 0.22, z + nz * pushOut).project(camera);
-      const px = (projected.x + 1) * width / 2;
-      const py = (1 - projected.y) * height / 2;
-      marker.style.left = px + 'px';
-      marker.style.top = py + 'px';
-      marker.style.visibility = px < 6 || px > width - 6 || py < 6 || py > height - 6 ? 'hidden' : '';
-    });
+    if (markersDirty || !markersInitialized) {
+      markers.forEach((marker, index) => {
+        const [x, z] = path[index];
+        const [nx, nz] = outerNormals[index];
+        const owned = Boolean(game?.properties[index]);
+        const pushOut = owned ? -0.44 : 0;
+        projected.set(x + nx * pushOut, 0.22, z + nz * pushOut).project(camera);
+        const px = (projected.x + 1) * width / 2;
+        const py = (1 - projected.y) * height / 2;
+        marker.style.left = px + 'px';
+        marker.style.top = py + 'px';
+        marker.style.visibility = px < 6 || px > width - 6 || py < 6 || py > height - 6 ? 'hidden' : '';
+      });
+      markersDirty = false;
+      markersInitialized = true;
+    }
   }
   function loop(time: number) {
+    if (document.hidden) {
+      frame = 0;
+      return;
+    }
+    const highFrameRate = Boolean(animation || burst || moneyFX || equippedPet || charFX.isActive());
+    if (!highFrameRate && time - lastRenderTime < 1000 / 30) {
+      frame = requestAnimationFrame(loop);
+      return;
+    }
+    lastRenderTime = time;
     frame = requestAnimationFrame(loop);
     render(time);
   }
+  function startLoop() {
+    if (!frame && visible && !lost && !document.hidden) {
+      lastRenderTime = 0;
+      frame = requestAnimationFrame(loop);
+    }
+  }
+  const visibilityChange = () => {
+    if (document.hidden) {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      finish();
+    } else {
+      startLoop();
+    }
+  };
+  document.addEventListener('visibilitychange', visibilityChange);
   function setQuality(value: Quality) {
     quality = value;
     renderer.shadowMap.enabled = value !== 'low';
@@ -837,6 +873,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     renderer.shadowMap.needsUpdate = true;
     renderer.setPixelRatio(Math.min(devicePixelRatio, value === 'high' ? 2 : value === 'medium' ? 1.45 : 1));
     fit();
+    startLoop();
   }
 
   let down = new Vector2();
@@ -854,7 +891,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
   canvas.addEventListener('pointerup', pointerUp);
   reset();
   setQuality(quality);
-  frame = requestAnimationFrame(loop);
+  startLoop();
   void document.fonts?.ready.then(() => {
     if (lost) return;
     faceMaterials.forEach((mat, index) => {
@@ -905,8 +942,28 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
       equipment = profile;
       if (game) setGame(game);
     },
-    setReduced(value: boolean) { reduced = value; if (value) finish(); },
-    setVisible(value: boolean) { visible = value; if (!value) finish(); else fit(); },
+    setReduced(value: boolean) {
+      reduced = value;
+      if (value) {
+        finish();
+        burst = undefined;
+        moneyFX = undefined;
+        effects.forEach(effect => { effect.visible = false; });
+        moneyTokens.forEach(({ mesh: token }) => { token.visible = false; });
+      }
+      startLoop();
+    },
+    setVisible(value: boolean) {
+      visible = value;
+      if (!value) {
+        finish();
+        if (frame) window.cancelAnimationFrame(frame);
+        frame = 0;
+      } else {
+        fit();
+        startLoop();
+      }
+    },
     camera(command: string) {
       if (command === 'angle') {
         angled = !angled;
@@ -917,17 +974,19 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
         camera.zoom = Math.min(controls.maxZoom, Math.max(controls.minZoom, camera.zoom * (command === 'in' ? 1.19 : 1 / 1.19)));
         camera.updateProjectionMatrix();
       }
+      markersDirty = true;
+      startLoop();
     },
     animate(transition: Transition) {
-      if (reduced || !visible || lost || document.hidden || !transition.path.length) { setGame(transition.game); return Promise.resolve(); }
+      if (reduced || !visible || lost || document.hidden || !transition.path.length) { setGame(transition.game); startLoop(); return Promise.resolve(); }
       if (transition.dice) {
         const activeSkin = game && game.active === 0 ? diceSkins.find(item => item.id === equipment?.dice) : undefined;
         die = showDie(activeSkin ?? diceSkins[0]);
         rollFX.start(currentSkin, new Vector3(-0.9, 1.4, 0.2), new Vector3(0.75, 1.18, 1.55), transition.dice, die);
       }
-      return new Promise<void>(resolve => { animation = { transition, start: performance.now(), resolve }; });
+      return new Promise<void>(resolve => { animation = { transition, start: performance.now(), resolve }; startLoop(); });
     },
-    burst(index: number) { if (!reduced && visible) burst = { index, start: performance.now() }; },
+    burst(index: number) { if (!reduced && visible) { burst = { index, start: performance.now() }; startLoop(); } },
     moneyTransfer(fromTile: number, toTile: number, amount = 200_000) {
       if (reduced || !visible || lost) return;
       const bills = splitBills(amount);
@@ -941,6 +1000,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
         count: bills.length,
         start: performance.now(),
       };
+      startLoop();
     },
     characterFX(playerIndex: number, kind: CharFXKind) {
       if (reduced || !visible || lost || !game) return;
@@ -952,13 +1012,26 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
       basePos.set(x + (playerIndex % 2 - 0.5) * 0.56, 0.24, z + (Math.floor(playerIndex / 2) - 0.5) * 0.56);
       const baseScale = playerIndex === 0 && equippedPawn ? 1.24 : 1.18;
       charFX.play(kind, piece, basePos, baseScale, kind === 'defeat' && Boolean(game.players[playerIndex].eliminated));
+      startLoop();
     },
-    clearCharacterFX() { charFX.clear(); },
+    clearCharacterFX() { charFX.clear(); if (game && visible && !document.hidden) startLoop(); },
     finish,
-    setLost(value: boolean) { lost = value; if (value) finish(); else { renderer.shadowMap.needsUpdate = true; fit(); } },
+    setLost(value: boolean) {
+      lost = value;
+      if (value) {
+        finish();
+        if (frame) window.cancelAnimationFrame(frame);
+        frame = 0;
+      } else {
+        renderer.shadowMap.needsUpdate = true;
+        fit();
+        startLoop();
+      }
+    },
     dispose() {
       finish();
       cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', visibilityChange);
       resize.disconnect();
       controls.dispose();
       canvas.removeEventListener('pointerdown', pointerDown);

@@ -94,7 +94,7 @@ export function equipmentPreview(item: Avatar | DiceSkin | Pet) {
     envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
   }
-  renderer.setSize(520, 440, false);
+  renderer.setSize(260, 220, false);
   const scene = new Scene();
   scene.environment = envMap ?? null;
   scene.environmentIntensity = 0.72;

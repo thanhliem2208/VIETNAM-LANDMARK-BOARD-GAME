@@ -1,0 +1,8 @@
+DirectoryIndex index.html
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . index.html [L]
+<FilesMatch "^heritage-config\.php$">
+  Require all denied
+</FilesMatch>

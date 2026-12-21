@@ -135,7 +135,7 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
   const refresh = () => {
     if (!pending && session) poll = run('status').finally(() => { poll = undefined; });
   };
-  window.setInterval(() => { if (location.hash.startsWith('#play')) refresh(); }, 850);
+  window.setInterval(() => { if (!document.hidden && location.hash.startsWith('#play')) refresh(); }, 1200);
   return {
     get current() { return room; },
     get hasSession() { return Boolean(session); },

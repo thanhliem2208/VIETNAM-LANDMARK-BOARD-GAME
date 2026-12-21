@@ -63,7 +63,10 @@ try {
     $config = require is_file($privateConfig) ? $privateConfig : __DIR__ . '/config.php';
     if ($config['database'] === '' || $config['username'] === '') fail(503, 'Chưa cấu hình cơ sở dữ liệu MySQL.');
     $db = new PDO('mysql:host=' . $config['host'] . ';port=' . ($config['port'] ?? 3306) . ';dbname=' . $config['database'] . ';charset=utf8mb4', $config['username'], $config['password'], [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_PERSISTENT => true,
     ]);
     $catalog = require __DIR__ . '/catalog.php';
     if ($scope === 'room') {

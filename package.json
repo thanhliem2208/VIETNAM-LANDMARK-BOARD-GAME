@@ -9,6 +9,7 @@
     "lan": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "build:byethost": "tsc --noEmit && vite build --mode byethost --outDir dist-byethost && node server/php/build.ts",
+    "build:source": "tsc --noEmit && vite build --mode byethost --outDir src --emptyOutDir false && node server/php/build.ts src",
     "start": "node server/start.ts",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.ts"

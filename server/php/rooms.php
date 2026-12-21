@@ -72,6 +72,28 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
     if (!is_string($code) || !preg_match('/^[A-F0-9]{8}$/D', $code)) fail(404, 'Phòng không tồn tại hoặc đã hết hạn.');
     if ($route === 'join') rateLimit($db, 'room-join', 30);
     $sql = 'SELECT state FROM heritage_rooms WHERE code = ? AND expires > ?';
+    if ($route === 'status') {
+        $state = query($db, $sql, [$code, $now])->fetchColumn();
+        if ($state === false) fail(404, 'Phòng không tồn tại hoặc đã hết hạn.');
+        $room = json_decode($state, true, 512, JSON_THROW_ON_ERROR);
+        $token = $_SERVER['HTTP_X_ROOM_TOKEN'] ?? '';
+        $seat = preg_match('/^[a-f0-9]{48}$/D', $token) ? array_search($token, $room['members'], true) : false;
+        if ($seat === false) fail(401, 'Bạn chưa có chỗ trong phòng.');
+        $revision = $room['revision'];
+        roomTick($rules, $room, $now);
+        if ($room['revision'] === $revision) return roomView($room, $seat, $now);
+        $db->beginTransaction();
+        $state = query($db, $sql . ' FOR UPDATE', [$code, $now])->fetchColumn();
+        if ($state === false) fail(404, 'Phòng không tồn tại hoặc đã hết hạn.');
+        $room = json_decode($state, true, 512, JSON_THROW_ON_ERROR);
+        $seat = array_search($token, $room['members'], true);
+        if ($seat === false) fail(401, 'Bạn chưa có chỗ trong phòng.');
+        $revision = $room['revision'];
+        roomTick($rules, $room, $now);
+        if ($room['revision'] !== $revision) query($db, 'UPDATE heritage_rooms SET state = ? WHERE code = ?', [json($room), $code]);
+        $db->commit();
+        return roomView($room, $seat, $now);
+    }
     $db->beginTransaction();
     $state = query($db, $sql . ' FOR UPDATE', [$code, $now])->fetchColumn();
     if ($state === false) fail(404, 'Phòng không tồn tại hoặc đã hết hạn.');
@@ -85,7 +107,6 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
         query($db, 'UPDATE heritage_rooms SET state = ? WHERE code = ?', [json($room), $code]);
         $db->commit();
         if ($route === 'action') fail(409, 'Bàn chơi vừa cập nhật. Hãy thử lại.');
-        if ($route === 'status') return roomView($room, $seat, $now);
         $db->beginTransaction();
         $state = query($db, $sql . ' FOR UPDATE', [$code, $now])->fetchColumn();
         if ($state === false) fail(404, 'Phòng không tồn tại hoặc đã hết hạn.');

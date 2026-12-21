@@ -320,6 +320,10 @@ export function createCharacterFX(parent: Object3D) {
     for (const slot of slots) resetSlot(slot);
   }
 
+  function isActive() {
+    return slots.some(slot => slot.active);
+  }
+
   function dispose() {
     clear();
     starGeo.dispose();
@@ -334,5 +338,5 @@ export function createCharacterFX(parent: Object3D) {
     }
   }
 
-  return { play, update, clear, dispose };
+  return { play, update, isActive, clear, dispose };
 }

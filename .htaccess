@@ -1,0 +1,6 @@
+DirectoryIndex src/index.html
+RewriteEngine On
+RewriteRule ^$ src/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(assets|api)(/.*)?$ src/$1$2 [L]

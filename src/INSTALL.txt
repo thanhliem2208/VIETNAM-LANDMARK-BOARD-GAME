@@ -1,0 +1,4 @@
+1. Import schema.sql into the MySQL database.
+2. Edit api/config.php with the MySQL host, database, username and password.
+3. Upload every file and folder in this directory into htdocs/.
+4. Open index.html through the domain. No Node.js or build command is required on the host.

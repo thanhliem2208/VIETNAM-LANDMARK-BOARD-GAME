@@ -33,6 +33,8 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   let pending = false;
   let showcaseCtrl: { dispose: () => void; roll: () => number } | undefined;
   let showcaseItem: Avatar | DiceSkin | Pet | null = null;
+  let previewObserver: IntersectionObserver | undefined;
+  let previewRequest = 0;
   const activeRoute = () => location.hash.slice(1);
   const message = (content: string) => { notice.textContent = content; };
 
@@ -95,15 +97,36 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   }
 
   async function preview(root: HTMLElement) {
+    const requestId = ++previewRequest;
+    previewObserver?.disconnect();
+    previewObserver = undefined;
     const images = root.querySelectorAll<HTMLImageElement>('.equipment-card__image');
-    if (!images.length) return;
+    if (!images.length) {
+      previewObserver = undefined;
+      return;
+    }
     try {
       const { equipmentPreview } = await import('./previews.ts');
-      for (const image of images) {
+      if (requestId !== previewRequest) return;
+      const load = (image: HTMLImageElement) => {
+        if (!image.isConnected || image.hasAttribute('src') || image.dataset.loading === 'true') return;
         const item = [...avatars, ...diceSkins, ...pets].find(entry => entry.id === image.dataset.item);
-        if (!image.isConnected || !item) continue;
+        if (!item) return;
+        image.dataset.loading = 'true';
         image.src = equipmentPreview(item);
         image.hidden = false;
+      };
+      if ('IntersectionObserver' in window) {
+        previewObserver = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting || !(entry.target instanceof HTMLImageElement)) continue;
+            previewObserver?.unobserve(entry.target);
+            load(entry.target);
+          }
+        }, { rootMargin: '300px' });
+        for (const image of images) previewObserver.observe(image);
+      } else {
+        for (const image of images) load(image);
       }
     } catch {}
   }

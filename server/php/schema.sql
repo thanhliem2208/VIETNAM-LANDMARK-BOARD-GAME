@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS heritage_sessions (
     account_id INT UNSIGNED NOT NULL,
     expires BIGINT NOT NULL,
     INDEX (expires),
+    INDEX (account_id, expires),
     FOREIGN KEY (account_id) REFERENCES heritage_accounts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
