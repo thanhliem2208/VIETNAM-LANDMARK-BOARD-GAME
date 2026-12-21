@@ -12,7 +12,7 @@ export const botDifficulties = {
 } as const;
 export const playerCounts = [2, 3, 4] as const;
 export type PlayerCount = typeof playerCounts[number];
-type Player = { gold: number; debt: number; fame: number; position: number; visited: number[]; skill: boolean; jailed?: number; eliminated?: true };
+type Player = { gold: number; debt: number; fame: number; position: number; visited: number[]; skill: boolean; jailed?: number; eliminated?: true; withdrawn?: true };
 type Property = { owner: number; level: number };
 type Phase = 'roll' | 'buy' | 'takeover' | 'festival' | 'airport' | 'manage' | 'finished';
 export type Log = { text: string; kind: 'turn' | 'money' | 'event' };
@@ -45,6 +45,7 @@ const missionFame = 3;
 const fameValue = 75;
 const jailFine = 100;
 const tileCount = board.length;
+const maxFestivalMultiplier = 6;
 
 export const moneyScale = (game: Game) => budgets[game.budget].scale;
 export const scaledMoney = (game: Game, amount: number) => Math.round(amount * moneyScale(game));
@@ -115,7 +116,22 @@ export function hasCombo(game: Game, index: number) {
   return group.every(t => game.properties[t]?.owner === owner);
 }
 
-export function visitFee(game: Game, index: number, level = game.properties[index]?.level ?? 0) {
+export function festivalBonus(game: Game, index: number, level = game.properties[index]?.level ?? 0) {
+  const owner = game.properties[index]?.owner;
+  const tile = board[index];
+  const coast = tile?.kind === 'landmark' && tile.landmark.coast;
+  const conditions = [
+    level >= 2,
+    level >= hotelLevel,
+    level >= wonderLevel,
+    owner !== undefined && (coast ? coastCount(game, owner) >= 2 : hasCombo(game, index)),
+    owner !== undefined && game.players[owner].visited.length >= 3,
+  ];
+  const combo = tile?.kind === 'landmark' && tile.landmark.group !== undefined && hasCombo(game, index) ? comboMultiplier : 1;
+  return Math.min(maxFestivalMultiplier, combo * (1 + conditions.filter(Boolean).length));
+}
+
+export function visitFee(game: Game, index: number, level = game.properties[index]?.level ?? 0, festival = game.festivalTile === index) {
   const tile = board[index];
   const property = game.properties[index];
   if (tile?.kind !== 'landmark') return 0;
@@ -127,9 +143,18 @@ export function visitFee(game: Game, index: number, level = game.properties[inde
     ? tile.landmark.tolls[Math.max(0, Math.min(3, stationTiles.filter(t => property && game.properties[t]?.owner === property.owner).length - 1))]
     : tile.landmark.category === 'utility'
     ? (game.dice > 0 ? game.dice * 10 * Math.max(1, utilityTiles.filter(t => property && game.properties[t]?.owner === property.owner).length) : tile.landmark.tolls[Math.max(0, Math.min(1, utilityTiles.filter(t => property && game.properties[t]?.owner === property.owner).length - 1))])
-    : rawToll * (hasCombo(game, index) ? comboMultiplier : 1);
-  const scaled = game.festivalTile === index ? base * 2 : base;
-  return scaledMoney(game, scaled);
+    : rawToll;
+  const multiplier = festival ? festivalBonus(game, index, level)
+    : tile.landmark.group !== undefined && hasCombo(game, index) ? comboMultiplier : 1;
+  return scaledMoney(game, base * multiplier);
+}
+
+export function landingFee(game: Game, index: number) {
+  const property = game.properties[index];
+  if (!property || property.owner === game.active) return 0;
+  const toll = visitFee(game, index);
+  const discount = !player(game).skill && character(game, game.active) === 1 ? scaledMoney(game, 45) : 0;
+  return Math.max(0, toll - discount);
 }
 
 export const canHostFestival = (game: Game, index: number) =>
@@ -257,6 +282,25 @@ export function skipTimedTurn(current: Game) {
   return game;
 }
 
+export function withdrawPlayer(current: Game, seat: number): Game {
+  if (current.phase === 'finished' || current.players[seat].eliminated) return current;
+  const game = structuredClone(current);
+  game.players[seat].eliminated = true;
+  game.players[seat].withdrawn = true;
+  game.properties = game.properties.map(property => property?.owner === seat ? null : property);
+  if (game.festivalTile != null && !game.properties[game.festivalTile]) game.festivalTile = null;
+  record(game, playerName(game, seat) + ' đã rút lui. Các ô sở hữu được mở bán lại.', 'event');
+  if (game.players.filter(traveler => !traveler.eliminated).length === 1) {
+    game.phase = 'finished';
+    record(game, 'Ván kết thúc vì chỉ còn một người chơi.', 'event');
+  } else if (game.active === seat) {
+    endTurn(game);
+  } else if (game.phase === 'takeover' && takeoverPrice(game) === undefined) {
+    game.phase = 'manage';
+  }
+  return game;
+}
+
 function charge(game: Game, amount: number, recipient?: number) {
   const traveler = player(game);
   const paid = Math.min(traveler.gold, amount);
@@ -353,12 +397,13 @@ function settle(game: Game, path: number[], choose: (limit: number) => number) {
     const property = game.properties[index];
     if (!property) game.phase = 'buy';
     else if (property.owner !== game.active && !game.players[property.owner].eliminated) {
-      let toll = visitFee(game, index);
+      const toll = landingFee(game, index);
       if (!traveler.skill && character(game, game.active) === 1) {
         traveler.skill = true;
-        toll -= Math.min(toll, scaledMoney(game, 45));
       }
-      record(game, name + ' trả phí ' + toll.toLocaleString('vi-VN') + 'đ tại ' + tile.landmark.name + (hasCombo(game, index) ? ' (combo ×' + comboMultiplier + ')' : '') + '.', 'money');
+      const combo = hasCombo(game, index) && tile.landmark.group !== undefined ? ' (combo ×' + comboMultiplier + ')' : '';
+      const bonus = game.festivalTile === index ? ' (hệ số lễ hội tổng ×' + festivalBonus(game, index) + ')' : combo;
+      record(game, name + ' trả phí ' + toll.toLocaleString('vi-VN') + 'đ tại ' + tile.landmark.name + bonus + '.', 'money');
       charge(game, toll, property.owner);
       if (game.phase === 'manage' && !traveler.eliminated && takeoverPrice(game) !== undefined) game.phase = 'takeover';
     }
@@ -465,7 +510,7 @@ export function act(current: Game, action: Action, random = Math.random, diceRan
     case 'festival':
       game.festivalTile = action.tile;
       game.phase = 'manage';
-      record(game, name + ' tổ chức lễ hội tại ' + tileName(board[action.tile]) + ' (phí ghé thăm ×2).', 'event');
+      record(game, name + ' tổ chức lễ hội tại ' + tileName(board[action.tile]) + ' (phí ghé thăm ×' + festivalBonus(game, action.tile) + ').', 'event');
       break;
     case 'fly': {
       const choose = (limit: number) => {
@@ -537,7 +582,7 @@ export function botAction(game: Game): Action {
     let best: { tile: number; fee: number } | undefined;
     for (const [index, property] of game.properties.entries()) {
       if (property?.owner !== game.active) continue;
-      const fee = visitFee(game, index);
+      const fee = visitFee(game, index, undefined, true);
       if (!best || (diff === 'easy' ? fee < best.fee : fee > best.fee)) best = { tile: index, fee };
     }
     return best ? { type: 'festival', tile: best.tile } : { type: 'pass' };
@@ -611,14 +656,15 @@ export function restoreGame(raw: string): Game | undefined {
         !saved.players.every(traveler =>
           traveler && integer(traveler.gold, 0) && integer(traveler.debt, 0) && integer(traveler.fame, 0) &&
           (traveler.jailed === undefined || integer(traveler.jailed, 1, 3)) &&
-          (traveler.eliminated === undefined || traveler.eliminated === true && saved.mode === 'elimination' && traveler.gold === 0) &&
+          (traveler.withdrawn === undefined || traveler.withdrawn === true && traveler.eliminated === true && saved.opponent === 'local') &&
+          (traveler.eliminated === undefined || traveler.eliminated === true && (traveler.withdrawn || saved.mode === 'elimination' && traveler.gold === 0)) &&
           !(traveler.gold && traveler.debt) && integer(traveler.position, 0, tileCount - 1) && typeof traveler.skill === 'boolean' &&
           Array.isArray(traveler.visited) && unique(traveler.visited) && traveler.visited.every(landmarkIndex)) ||
         !Array.isArray(saved.properties) || saved.properties.length !== tileCount || !saved.properties.every((property, index) => {
           if (property === null) return true;
           const tile = board[index];
           const maxLevel = tile?.kind === 'landmark' && (tile.landmark.coast || tile.landmark.category === 'station' || tile.landmark.category === 'utility') ? 0 : wonderLevel;
-          return property && landmarkIndex(index) && integer(property.owner, 0, count - 1) &&
+          return property && landmarkIndex(index) && integer(property.owner, 0, count - 1) && !saved.players[property.owner].withdrawn &&
             integer(property.level, 0, maxLevel) &&
             (saved.phase === 'finished' || !saved.players[property.owner].eliminated || property.level >= hotelLevel);
         }) ||

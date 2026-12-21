@@ -40,7 +40,7 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     get('lobby').hidden = !session;
     const start = get<HTMLButtonElement>('start');
     start.hidden = !room || room.seat !== room.host || Boolean(room.game && room.game.phase !== 'finished');
-    start.disabled = pending || !room || room.seats.length !== room.capacity;
+    start.disabled = !room || room.seats.length !== room.capacity;
     start.textContent = room?.game ? 'Chơi lại' : 'Bắt đầu';
     invite.value = !session ? '' : location.href.split('#')[0] + '#play?room=' + session.code;
     const label = session ? 'Mã phòng ' + session.code : '';
@@ -48,7 +48,7 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     get('seats').replaceChildren(...Array.from({ length: room?.capacity ?? 0 }, (_, seat) => {
       const item = document.createElement('li');
       item.className = 'room-dialog__seat';
-      item.textContent = room?.seats.includes(seat) ? 'Người chơi ' + (seat + 1) + (seat === room.seat ? ' (Bạn)' : '') + (seat === room.host ? ' · Chủ phòng' : '') : 'Đang chờ người chơi';
+      item.textContent = room?.seats.includes(seat) ? 'Người chơi ' + (seat + 1) + (seat === room.seat ? ' (Bạn)' : '') + (seat === room.host ? ' · Chủ phòng' : '') : room?.game?.players[seat].withdrawn ? 'Người chơi ' + (seat + 1) + ' · Đã rút lui' : 'Đang chờ người chơi';
       return item;
     }));
   };
@@ -60,10 +60,11 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     await update(next, previous);
   };
   const request = async (route: string, body?: object) => {
-    const url = './api/room/' + route + (body === undefined ? '?code=' + session?.code : '');
+    const php = import.meta.env.MODE === 'byethost';
+    const url = (php ? './api/index.php?room=' : './api/room/') + route + (body === undefined ? (php ? '&' : '?') + 'code=' + session?.code : '');
     const response = await fetch(url, {
       method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(5000),
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(session ? { Authorization: 'Bearer ' + session.token } : {}) },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(session ? { [php ? 'X-Room-Token' : 'Authorization']: php ? session.token : 'Bearer ' + session.token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await response.json() as { message?: string; room?: RoomView; token?: string };
@@ -114,8 +115,15 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     const form = new FormData(event.currentTarget as HTMLFormElement);
     if (!session) void run('create', { mode: form.get('mode'), capacity: Number(form.get('capacity')), budget: Number(form.get('budget')), duration: Number(form.get('duration')), tour: form.has('tour') });
   });
-  get('start').addEventListener('click', () => { if (session) void run('start', { code: session.code }); });
-  get('leave').addEventListener('click', () => { if (session) void run('leave', { code: session.code }); });
+  const changeRoom = async (route: 'start' | 'leave') => {
+    if (poll) await poll;
+    if (session) await run(route, { code: session.code });
+  };
+  get('start').addEventListener('click', () => void changeRoom('start'));
+  get('leave').addEventListener('click', () => {
+    if (room?.game && room.game.phase !== 'finished' && !window.confirm('Rời phòng sẽ tính là rút lui khỏi ván này. Bạn có muốn rời phòng?')) return;
+    void changeRoom('leave');
+  });
   get('copy').addEventListener('click', async () => {
     try {
       if (navigator.clipboard) await navigator.clipboard.writeText(invite.value);

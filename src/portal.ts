@@ -40,14 +40,15 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   el('dice-count').textContent = String(diceSkins.length);
   el('pet-count').textContent = String(pets.length);
 
-  async function request(route: string, body?: object) {
-    const response = await fetch('./api/account/' + route, body && {
+  async function request<T = Profile | null>(route: string, body?: object): Promise<T> {
+    const url = import.meta.env.MODE === 'byethost' ? './api/index.php?account=' + route : './api/account/' + route;
+    const response = await fetch(url, body && {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!response.headers.get('content-type')?.includes('application/json')) throw Error('Máy chủ tài khoản chưa hoạt động.');
     const data = await response.json();
     if (!response.ok) throw Error(data.message);
-    return data as Profile | null;
+    return data as T;
   }
 
   function itemActionState(item: Avatar | DiceSkin | Pet, itemKind: EquipmentKind) {
@@ -94,7 +95,7 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   }
 
   async function preview(root: HTMLElement) {
-    const images = root.querySelectorAll<HTMLImageElement>('.equipment-card__image, .portal-hero__image');
+    const images = root.querySelectorAll<HTMLImageElement>('.equipment-card__image');
     if (!images.length) return;
     try {
       const { equipmentPreview } = await import('./previews.ts');
@@ -294,10 +295,6 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     el('portal-equipment').hidden = route !== 'equipment';
     if (playing && showcaseDialog.open) showcaseDialog.close();
     if (route === 'equipment') renderEquipment();
-    if (!el('portal-home').hidden) {
-      el<HTMLImageElement>('portal-art').dataset.item = 'dragon';
-      void preview(el('portal-home'));
-    }
     message('');
     onPage(playing);
     window.scrollTo(0, 0);
@@ -401,4 +398,14 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   });
   navigate();
   void request('profile').then(apply).catch(() => {});
+  return {
+    async beginMatch(amount: number, ticket: string) {
+      const match = await request<{ ticket: string; profile: Profile }>('begin', { amount, ticket });
+      apply(match.profile);
+      return match.ticket;
+    },
+    async finishMatch(ticket: string, won: boolean) {
+      apply(await request('match', { ticket, won }));
+    },
+  };
 }

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-byethost/
+/heritage-config.php
 .vite/
 playwright-report/
 test-results/

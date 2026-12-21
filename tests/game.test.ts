@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { board, boardPosition, budgets, coastTiles, jailTile, landmarkGroups, landmarks, modes, routeTiles, stationTiles, utilityTiles } from '../src/data.ts';
-import { act, botAction, canUpgrade, collectionVictory, goBonus, hasCombo, newGame, restoreGame, scaledMoney, score, standings, takeoverPrice, tilePrice, visitFee, winner } from '../src/game.ts';
+import { act, botAction, canUpgrade, collectionVictory, goBonus, hasCombo, landingFee, newGame, restoreGame, scaledMoney, score, standings, takeoverPrice, tilePrice, visitFee, winner, withdrawPlayer } from '../src/game.ts';
 import type { Action, Game } from '../src/game.ts';
 
 function step(game: Game, action: Action, random = () => 0) {
@@ -102,28 +102,43 @@ test('stations and utilities scale visit fee by owned count', () => {
   assert.equal(visitFee(game, utilityTiles[0]), scaledMoney(game, 100));
 });
 
-test('festival doubles visit fee on chosen landmark and airport flies to any landmark', () => {
+test('hosting and flying are free, while festival toll scales with fulfilled conditions', () => {
   const initial = newGame('quick', 'local');
   initial.properties[24] = { owner: 0, level: 0 };
   initial.players[0].position = 19;
+  initial.players[1].position = 23;
+  initial.players[1].skill = true;
   const landedFestival = step(initial, { type: 'roll' }).game;
   assert.equal(landedFestival.phase, 'festival');
+  const standardFee = visitFee(landedFestival, 24);
+  assert.equal(visitFee(landedFestival, 24, undefined, true), standardFee);
+  landedFestival.players[0].visited = [1, 3, 24];
+  assert.equal(visitFee(landedFestival, 24, undefined, true), standardFee * 2);
+  landedFestival.properties[24]!.level = 2;
+  assert.equal(visitFee(landedFestival, 24, undefined, true), visitFee(landedFestival, 24) * 3);
+  for (const index of routeTiles.find(group => group.includes(24))!) landedFestival.properties[index] ??= { owner: 0, level: 0 };
+  const festivalFee = scaledMoney(landedFestival, landmarks.hue.tolls[2] * 6);
+  assert.equal(visitFee(landedFestival, 24, undefined, true), festivalFee);
   const hosted = step(landedFestival, { type: 'festival', tile: 24 }).game;
   assert.equal(hosted.festivalTile, 24);
-  assert.equal(visitFee(hosted, 24), scaledMoney(hosted, landmarks.hue.tolls[0] * 2));
+  assert.equal(hosted.players[0].gold, landedFestival.players[0].gold);
+  assert.equal(visitFee(hosted, 24), festivalFee);
   assert.deepEqual(restoreGame(JSON.stringify(hosted)), hosted);
   let expired = step(hosted, { type: 'end' }).game;
   expired = step(expired, { type: 'roll' }).game;
-  expired = step(expired, { type: 'pass' }).game;
+  assert.equal(expired.players[1].gold, hosted.players[1].gold - festivalFee);
+  assert.equal(expired.players[0].gold, hosted.players[0].gold + festivalFee);
+  expired = step(expired, { type: 'end' }).game;
   assert.equal(expired.festivalTile, null);
 
   const airportGame = newGame('quick', 'local');
   airportGame.players[0].position = 29;
+  airportGame.players[0].skill = true;
   const landedAirport = step(airportGame, { type: 'roll' }).game;
   assert.equal(landedAirport.phase, 'airport');
   const flew = step(landedAirport, { type: 'fly', tile: 6 }).game;
   assert.equal(flew.players[0].position, 6);
-  assert.equal(flew.players[0].gold, landedAirport.players[0].gold + scaledMoney(flew, 60));
+  assert.equal(flew.players[0].gold, landedAirport.players[0].gold);
   assert.equal(flew.phase, 'buy');
   assert.deepEqual(restoreGame(JSON.stringify(flew)), flew);
 });
@@ -217,4 +232,40 @@ test('standings sort by score, share ranks and keep eliminated players last', ()
   assert.equal(winner(game), null);
   game.players[2].fame = 1;
   assert.equal(winner(game), 2);
+});
+
+test('withdrawal releases properties and skips the departed seat before declaring a winner', () => {
+  const game = newGame('quick', 'local', 0, 3, true);
+  game.active = 1;
+  game.properties[24] = { owner: 0, level: 0 };
+  game.properties[26] = { owner: 0, level: 4 };
+  game.festivalTile = 24;
+  game.players[1].position = 23;
+  const takeover = step(game, { type: 'roll' }).game;
+  assert.equal(takeover.phase, 'takeover');
+  const withdrawn = withdrawPlayer(takeover, 0);
+  assert.equal(withdrawn.phase, 'manage');
+  assert.equal(withdrawn.festivalTile, null);
+  assert.equal(withdrawn.properties[24], null);
+  assert.equal(withdrawn.properties[26], null);
+  assert.deepEqual(restoreGame(JSON.stringify(withdrawn)), withdrawn);
+  const next = step(withdrawn, { type: 'end' }).game;
+  assert.equal(next.active, 2);
+  const finished = withdrawPlayer(next, 2);
+  assert.equal(finished.phase, 'finished');
+  assert.equal(winner(finished), 1);
+});
+
+test('airport preview matches the amount charged after the guide discount', () => {
+  const game = newGame('classic', 'local', 1);
+  game.players[0].position = 29;
+  const tile = utilityTiles[0];
+  game.properties[tile] = { owner: 1, level: 0 };
+  game.properties[utilityTiles[1]] = { owner: 1, level: 0 };
+  const airport = step(game, { type: 'roll' }).game;
+  assert.equal(airport.phase, 'airport');
+  assert.equal(landingFee(airport, tile), 0);
+  const arrived = step(airport, { type: 'fly', tile }).game;
+  assert.equal(airport.players[0].gold - arrived.players[0].gold, landingFee(airport, tile));
+  assert.equal(arrived.players[0].skill, true);
 });

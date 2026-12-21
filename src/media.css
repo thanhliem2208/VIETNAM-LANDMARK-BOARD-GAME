@@ -4,14 +4,22 @@
 }
 
 @media (max-width: 991px) {
+  .portal-hero__title { font-size: 4rem; }
   .site-header { padding-inline: .9rem; }
   .tile-marker { font-size: clamp(.58rem, .92vw, .68rem); }
   .action-dock__hint { max-inline-size: 12rem; }
 }
 
 @media (max-width: 768px) {
-  .portal-hero { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .portal-hero__art { max-inline-size: min(100%, 24rem); justify-self: center; }
+  .portal-hero {
+    --board-width: min(96%, 34rem, 57svh);
+    min-block-size: auto;
+    padding-block: 2rem calc(var(--board-width) * .6875 + .75rem);
+    background:
+      linear-gradient(0deg, #13241e, transparent 1.25rem, transparent 78%, #13241e 95%),
+      url('/heritage-board.webp') center bottom .5rem / var(--board-width) auto no-repeat #13241e;
+  }
+  .portal-hero__title { font-size: 3.35rem; }
   .board-view { min-block-size: calc(100dvh - 3.6rem); }
   .player-corner { padding: .38rem .58rem .38rem .38rem; gap: .42rem; }
   .player-corner--1, .player-corner--3 { padding: .38rem .38rem .38rem .58rem; }
@@ -28,6 +36,13 @@
   .portal-nav { padding: .75rem; }
   .portal-nav__links { gap: .45rem; }
   .portal-nav__brand { gap: .3rem; }
+  .portal-nav__links .button { padding-inline: .65rem; }
+  .portal-hero__copy { max-inline-size: 24rem; }
+  .portal-hero__title { font-size: 2.8rem; }
+  .portal-hero__text { margin: .85rem 0 1.1rem; }
+  .portal-hero__actions { gap: .5rem; }
+  .portal-hero__actions .button { padding-inline: .65rem; }
+  .portal-explore__link { padding-inline: .55rem; font-size: .82rem; }
   .wardrobe__items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .62rem; }
   .wardrobe__items--grouped { grid-template-columns: minmax(0, 1fr); }
   .wardrobe__group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .62rem; }
@@ -73,6 +88,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .portal-hero__orbit, .portal-hero__image, .turn-panel__dice--pop { animation: none; }
+  .turn-panel__dice--pop { animation: none; }
   .equipment-card, .equipment-card__image, .equipment-card__glow, .equipment-card__inspect, .wardrobe__theme, .tile-marker, .sidebar-drawer__tab { transition: none; }
 }

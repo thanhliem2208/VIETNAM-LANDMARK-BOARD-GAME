@@ -42,24 +42,23 @@
           <a class="button" id="portal-account" href="#login">Đăng nhập</a>
         </nav>
       </header>
-      <section class="portal-hero" id="portal-home" aria-labelledby="portal-title">
+      <div class="portal-home" id="portal-home">
+      <section class="portal-hero" aria-labelledby="portal-title">
         <div class="portal-hero__copy">
-          <p class="portal-hero__eyebrow">TRÒ CHƠI BÀN CỜ VIỆT NAM</p>
-          <h1 class="portal-hero__title" id="portal-title">Hành Trình<br class="portal-hero__break"> Di Sản</h1>
-          <p class="portal-hero__text">Tung xúc xắc, khám phá 15 danh lam và xây dựng bộ sưu tập địa danh trên khắp Việt Nam.</p>
+          <p class="portal-hero__eyebrow">Board game Việt Nam</p>
+          <h1 class="portal-hero__title" id="portal-title">Hành Trình<br class="portal-hero__break"> <span class="portal-hero__accent">Di Sản</span></h1>
+          <p class="portal-hero__text">Từ vịnh Hạ Long đến đảo Phú Quốc, tung xúc xắc và xây bộ sưu tập địa danh của riêng bạn.</p>
           <div class="portal-hero__actions">
             <a class="button button--primary" id="portal-normal" href="#play"><i class="icon" data-lucide="play" aria-hidden="true"></i> Chơi thường</a>
             <a class="button" id="portal-room" href="#play?room"><i class="icon" data-lucide="users" aria-hidden="true"></i> LAN / Online</a>
-            <a class="button" id="portal-wager" href="#play"><i class="icon" data-lucide="coins" aria-hidden="true"></i> Cược coin</a>
-            <a class="button" href="#equipment"><i class="icon" data-lucide="dice-5" aria-hidden="true"></i> Xem trang bị</a>
           </div>
-          <p class="portal-hero__modes">Chơi với máy, cùng thiết bị hoặc qua LAN / Online</p>
-        </div>
-        <div class="portal-hero__art" aria-hidden="true">
-          <span class="portal-hero__orbit"></span>
-          <img class="portal-hero__image" id="portal-art" alt="">
         </div>
       </section>
+      <section class="portal-explore" aria-label="Hoạt động khác">
+        <a class="portal-explore__link" id="portal-wager" href="#play"><i class="icon portal-explore__icon" data-lucide="coins" aria-hidden="true"></i><span class="portal-explore__label">Cược xu</span><i class="icon portal-explore__arrow" data-lucide="chevron-right" aria-hidden="true"></i></a>
+        <a class="portal-explore__link" href="#equipment"><i class="icon portal-explore__icon" data-lucide="dice-5" aria-hidden="true"></i><span class="portal-explore__label">Tủ trang bị</span><i class="icon portal-explore__arrow" data-lucide="chevron-right" aria-hidden="true"></i></a>
+      </section>
+      </div>
       <section class="portal-auth" id="portal-auth" hidden aria-labelledby="auth-title">
         <div class="portal-auth__card">
           <h1 class="portal__title" id="auth-title">Đăng nhập</h1>

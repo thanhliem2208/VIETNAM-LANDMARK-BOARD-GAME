@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { board, budgetTiers, durationTiers, modes } from '../src/data.ts';
-import { act, finishByTimeout, newGame, playerCounts, skipTimedTurn } from '../src/game.ts';
+import { act, finishByTimeout, newGame, playerCounts, skipTimedTurn, withdrawPlayer } from '../src/game.ts';
 import type { Action, Game, Mode } from '../src/game.ts';
 
 export type RoomView = {
@@ -122,7 +122,11 @@ export function createRoomMiddleware(clock = Date.now) {
       if (remaining === -1) rooms.delete(room.code);
       else {
         if (seat === room.host) room.host = remaining;
-        if (room.game?.active === seat && room.game.phase !== 'finished') nextState(room, skipTimedTurn(room.game), now + turnTime);
+        if (room.game && room.game.phase !== 'finished') {
+          const previous = room.game;
+          const game = withdrawPlayer(previous, seat);
+          nextState(room, game, game.active === previous.active ? room.turnEndsAt : now + turnTime);
+        }
         else { room.move = null; room.revision++; }
       }
       return send(200, {});

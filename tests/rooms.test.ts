@@ -58,9 +58,11 @@ test('room seats authorize one shared turn, reconnect and recover from timeout',
   const transferred = await request(status, guest);
   assert.equal(transferred.body.room.host, 1);
   assert.deepEqual(transferred.body.room.seats, [1]);
+  assert.equal(transferred.body.room.game?.players[0].withdrawn, true);
+  assert.equal(transferred.body.room.game?.phase, 'finished');
   assert.equal((await request(status, host)).status, 401);
-  now += 30 * 60_000;
-  assert.equal((await request(status, guest)).body.room.game?.phase, 'finished');
   assert.equal((await request('join', undefined, { code })).status, 200);
   assert.equal((await request('start', guest, { code })).body.room.game?.phase, 'roll');
+  now += 30 * 60_000;
+  assert.equal((await request(status, guest)).body.room.game?.phase, 'finished');
 });

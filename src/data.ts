@@ -119,7 +119,7 @@ export const board: readonly Tile[] = [
   { kind: 'landmark', landmark: landmarks.dalat },
   property('tayninh', 'Núi Bà Đen', 3, 'Ngọn núi nổi bật giữa đồng bằng Tây Ninh.', 'highland', 280),
 
-  { kind: 'festival', name: 'Lễ hội', amount: 120, description: 'Nhận 120 vàng, 1 danh tiếng và chọn một địa danh đang sở hữu để nhân đôi phí ghé thăm đến lượt tiếp theo của bạn.' },
+  { kind: 'festival', name: 'Lễ hội', amount: 120, description: 'Nhận 120 vàng và 1 danh tiếng. Chọn địa danh của bạn để tổ chức miễn phí. Game tự tính hệ số phí ghé thăm tối đa ×6 đến lượt tiếp theo của bạn.' },
   property('hoguom', 'Hồ Gươm', 4, 'Mặt hồ và Tháp Rùa giữa lòng Hà Nội.', 'citadel', 300),
   chanceTile,
   property('vanmieu', 'Văn Miếu', 4, 'Di tích quốc tử giám cổ kính giữa thủ đô.', 'citadel', 300),
@@ -130,7 +130,7 @@ export const board: readonly Tile[] = [
   utility('nuoc', 'Nhà máy Nước', 'Thu phí tiện ích theo điểm xúc xắc (×10, sở hữu đủ 2 ô ×20).'),
   property('quynhon', 'Quy Nhơn', 5, 'Thành phố biển yên bình với Eo Gió nổi tiếng.', 'beach', 360),
 
-  { kind: 'airport', name: 'Sân bay', amount: 0, description: 'Bay thẳng đến một địa danh và xử lý ô đích. Chuyến bay không nhận thưởng qua Bắt đầu.' },
+  { kind: 'airport', name: 'Sân bay', amount: 0, description: 'Bay miễn phí đến một địa danh. Đáp vào ô đối thủ thì trả phí ghé thăm theo luật ô đó. Bay qua Bắt đầu không nhận thưởng.' },
   property('phongnha', 'Phong Nha', 6, 'Kỳ quan hang động giữa rừng núi Quảng Bình.', 'bay', 380),
   property('bana', 'Bà Nà', 6, 'Khu du lịch trên đỉnh núi với Cầu Vàng.', 'highland', 380),
   chestTile,

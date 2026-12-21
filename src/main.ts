@@ -6,7 +6,7 @@ import './media.css';
 import { createIcons, BookOpen, Bot, Check, ChevronRight, Coins, Compass, Copy, Dice5, Flag, Map, Minus, Mountain, Play, Plus, RotateCcw, Scan, ScrollText, Settings, Sparkles, Star, UserRound, Users, X } from 'lucide';
 import { board, boardPosition, budgets, budgetTiers, cards, characters, coast, coastTiles, comboMultiplier, durationTiers, hotelLevel, landmarkGroups, levels, matchDurations, modes, number, propertyGroupOf, sideLength, tileName, wonderLevel } from './data.ts';
 import type { BudgetTier, MatchDuration } from './data.ts';
-import { act, actPractice, bailPrice, botAction, botDifficulties, buyPrice, canBuy, canFlyTo, canHostFestival, canUpgrade, character, coastCount, collectionProgress, collectionVictory, finishByTimeout, goBonus, hasCombo, isBotTurn, maxBuyLevel, newGame, player, playerColor, playerCounts, playerName, practiceAction, restoreGame, scaledMoney, standings, takeoverPrice, tilePrice, tourGoals, upgradePrice, visitFee, winner } from './game.ts';
+import { act, actPractice, bailPrice, botAction, botDifficulties, buyPrice, canBuy, canFlyTo, canHostFestival, canUpgrade, character, coastCount, collectionProgress, collectionVictory, festivalBonus, finishByTimeout, goBonus, hasCombo, isBotTurn, landingFee, maxBuyLevel, newGame, player, playerColor, playerCounts, playerName, practiceAction, restoreGame, scaledMoney, standings, takeoverPrice, tilePrice, tourGoals, upgradePrice, visitFee, winner } from './game.ts';
 import type { Action, BotDifficulty, Game, Mode, Opponent, PlayerCount, Transition } from './game.ts';
 import type { createScene, Quality } from './scene.ts';
 import { avatars, diceSkins, wagerTiers } from './equipment.ts';
@@ -20,6 +20,8 @@ const icon = (name: string) => '<i class="icon" data-lucide="' + name + '" aria-
 const drawIcons = () => createIcons({ icons });
 const text = (id: string, value: string) => { if (byId(id).textContent !== value) byId(id).textContent = value; };
 const savedGameKey = 'vietnam-landmark-game:v1';
+const matchKey = 'vietnam-landmark-match:v1';
+const phpHost = import.meta.env.MODE === 'byethost';
 const settingsKey = 'vietnam-landmark-settings:v1';
 const view = byId('board-view');
 const canvas = byId<HTMLCanvasElement>('board-canvas');
@@ -80,6 +82,19 @@ let restoredResult = game.phase === 'finished';
 let rollOutcome = '';
 let playing = false;
 let currentWager: WagerTier = 0;
+let matchTicket = '';
+let pendingMatch: { amount: WagerTier; ticket: string; account: string } | null = null;
+let startingMatch = false;
+let settlingMatch = false;
+if (phpHost) {
+  try {
+    const saved = JSON.parse(read(matchKey));
+    if (saved?.endsAt === game.endsAt && typeof saved.ticket === 'string' && wagerTiers.includes(saved.amount)) {
+      matchTicket = saved.ticket;
+      currentWager = saved.amount;
+    }
+  } catch {}
+}
 let profile: Profile | null = null;
 let offlineGame: Game | null = null;
 let clockOffset = 0;
@@ -344,7 +359,7 @@ function openBuildPopup(index: number) {
   const accent = propertyGroupOf(index)?.color ?? coast.color;
   const hasSetCombo = hasCombo(game, index);
   const hasFest = game.festivalTile === index;
-  const multNote = [hasSetCombo && 'Combo đủ nhóm ×' + comboMultiplier, hasFest && 'Sự kiện Lễ hội ×2'].filter(Boolean).join(' · ');
+  const multNote = hasFest ? 'Hệ số tổng ×' + festivalBonus(game, index) : hasSetCombo ? 'Combo đủ nhóm ×' + comboMultiplier : '';
   text('build-title', tile.landmark.name);
   text('build-sub', (isBuy
     ? (noBuildings ? 'Điểm đặc biệt · Chỉ mua đất cắm cờ' : 'Tự động tích các cấp đủ tiền · Bạn có thể bỏ tích nếu muốn')
@@ -446,7 +461,7 @@ function render() {
     return '<article class="player-corner player-corner--' + index + (game.active === index && game.phase !== 'finished' ? ' player-corner--active' : '') + (item.eliminated ? ' player-corner--eliminated' : '') + '" style="--player-color:' + playerColor(game, index) + '">' +
       avatarMarkup +
       '<div class="player-corner__body">' +
-      '<strong class="player-corner__name">' + playerName(game, index) + (room?.seat === index ? ' (Bạn)' : '') + (room?.game && !room.seats.includes(index) ? ' · Đã rời' : '') + (item.eliminated ? ' · Loại' : '') + '</strong>' +
+      '<strong class="player-corner__name">' + playerName(game, index) + (room?.seat === index ? ' (Bạn)' : '') + (item.withdrawn ? ' · Rút lui' : item.eliminated ? ' · Loại' : room?.game && !room.seats.includes(index) ? ' · Đã rời' : '') + '</strong>' +
       '<div class="player-corner__wealth">' +
       '<span class="player-corner__stat player-corner__stat--total" title="Tiền">' + icon('coins') + '<span class="player-corner__num">' + number.format(Math.max(0, item.gold)) + '</span></span>' +
       '</div></div></article>';
@@ -505,11 +520,11 @@ function render() {
     if (!practice) controls += button('Bỏ qua', 'pass', 'chevron-right');
   } else if (game.phase === 'festival') {
     status = 'Lễ hội · Chọn địa danh';
-    hint = 'Bấm trực tiếp lên địa danh của bạn trên bàn cờ để nhân đôi phí ghé thăm.';
+    hint = 'Tổ chức miễn phí. Game tự tính hệ số phí ghé thăm, tối đa ×6.';
     controls = button('Chọn địa danh', 'festival-list', 'sparkles', true) + button('Bỏ qua', 'pass', 'chevron-right');
   } else if (game.phase === 'airport') {
     status = 'Sân bay · Chọn nơi bay tới';
-    hint = 'Bay thẳng đến địa danh và xử lý ô đích. Không có thưởng qua Bắt đầu.';
+    hint = 'Bay miễn phí. Phí ghé thăm chỉ áp dụng nếu đáp vào ô đối thủ.';
     controls = button('Chọn điểm đến', 'airport-list', 'compass', true) + button('Bỏ qua', 'pass', 'chevron-right');
   } else if (takeover !== undefined) {
     status = 'Mua lại ' + tileName(target);
@@ -622,7 +637,8 @@ function open(dialog: HTMLDialogElement) {
 }
 function renderLandmarks() {
   const filter = landmarkFilter.value;
-  text('landmark-progress', 'Tiến độ bộ sưu tập · ' + playerName(game, game.active));
+  text('landmark-progress', canControl() && game.phase === 'airport' ? 'Chọn điểm đến'
+    : canControl() && game.phase === 'festival' ? 'Chọn nơi tổ chức lễ hội' : 'Tiến độ bộ sưu tập · ' + playerName(game, game.active));
   landmarkList.innerHTML = landmarkGroups.map(group => {
     const owned = group.tiles.filter(index => game.properties[index]?.owner === game.active).length;
     const rows = group.tiles.map(index => {
@@ -632,9 +648,12 @@ function renderLandmarks() {
       if (tile.kind !== 'landmark') return '';
       const summary = property ? playerName(game, property.owner) + ' · ' + levelLabel(property.level) : 'Chưa có chủ · ' + gold(tilePrice(game, index));
       const cost = !previousGame && canControl() && canUpgrade(game, index) ? upgradePrice(game, index) : undefined;
+      const isDestination = canControl() && canFlyTo(game, index);
+      const festival = canControl() && canHostFestival(game, index) ? festivalBonus(game, index) : null;
+      const airportNote = !property ? 'Mua tùy chọn từ ' + gold(tilePrice(game, index)) : property.owner === game.active ? 'Ô của bạn · Không thu phí' : 'Phí ghé thăm khi đáp ' + gold(landingFee(game, index));
       return '<li class="landmark-list__item"><button class="button landmark-list__tile" type="button" data-tile="' + index + '">' +
         '<span class="landmark-list__name">' + tile.landmark.name + '</span><span class="landmark-list__summary">' + summary + '</span>' +
-        '<span class="landmark-list__fee">Phí ' + gold(visitFee(game, index)) + '</span>' +
+        '<span class="landmark-list__fee">' + (isDestination ? airportNote : festival ? 'Hệ số ×' + festival + ' · ' + gold(visitFee(game, index, undefined, true)) : 'Phí ' + gold(visitFee(game, index))) + '</span>' +
         (cost === undefined || !property ? '' : '<span class="landmark-list__upgrade">' + levels[property.level + 1] + ' · ' + gold(cost) + '</span>') + '</button></li>';
     }).join('');
     return rows ? '<section class="landmark-list__group" style="--region:' + group.color + '"><h3 class="landmark-list__title">' + group.name +
@@ -670,21 +689,24 @@ function showTile(index: number, fromLandmarks = false) {
       : (groupInfo?.name ?? coast.name) + (data.coast ? ' · Điểm biển thắng sớm khi đủ 4' : '');
     const protection = property && property.level >= hotelLevel ? ' · Được bảo vệ khỏi phá hủy và mua lại' : '';
     const nextCost = upgradePrice(game, index);
-    const festivalNote = game.festivalTile === index ? ' · Đang tổ chức Lễ hội (×2 phí)' : '';
+    const festival = festivalBonus(game, index);
+    const festivalNote = game.festivalTile === index ? ' · Đang có lễ hội' : '';
     const hasSetCombo = hasCombo(game, index);
     const hasFest = game.festivalTile === index;
-    const totalMult = (hasSetCombo && !noUpgrade ? comboMultiplier : 1) * (hasFest ? 2 : 1);
+    const totalMult = hasFest ? festival : hasSetCombo && !noUpgrade ? comboMultiplier : 1;
     const feeLabel = 'Phí ghé thăm: ' + gold(visitFee(game, index))
-      + (totalMult > 1 ? ' (đang nhân ×' + totalMult + ')' : '')
+      + (totalMult > 1 ? ' (đang nhân ×' + number.format(totalMult) + ')' : '')
       + (noUpgrade ? '' : hasSetCombo ? ' · Đủ nhóm màu ×' + comboMultiplier : ' · Đủ nhóm màu ×' + comboMultiplier + ' phí');
     detail.innerHTML = '<p class="game-dialog__detail">' + data.description + '</p><p class="game-dialog__detail game-dialog__detail--set">' + set + festivalNote + '</p>' +
       '<p class="game-dialog__detail">' + (property ? playerName(game, property.owner) + ' · ' + levelLabel(property.level) + protection : 'Chưa có chủ · Giá ' + gold(tilePrice(game, index))) + '</p>' +
       '<p class="game-dialog__detail">' + feeLabel + '</p>' +
       (noUpgrade ? '<p class="game-dialog__detail">Loại ô này không nâng cấp nhà.</p>' : property && nextCost !== undefined ? '<p class="game-dialog__detail">' + levelLabel(property.level + 1) + ' · Nâng cấp ' + gold(nextCost) + ' · Phí ghé thăm ' + gold(visitFee(game, index, property.level + 1)) + '</p>' : '');
     if (!previousGame && canControl() && canHostFestival(game, index)) {
-      detail.innerHTML += button('Tổ chức lễ hội tại đây (×2 phí)', 'festival-' + index, 'sparkles', true);
+      detail.innerHTML += '<p class="game-dialog__detail game-dialog__detail--set">Hệ số tổng ×' + festival + ' · Phí dự kiến ' + gold(visitFee(game, index, undefined, true)) + '</p>' +
+        button('Tổ chức miễn phí', 'festival-' + index, 'sparkles', true);
     } else if (!previousGame && canControl() && canFlyTo(game, index)) {
-      detail.innerHTML += button('Bay tới địa danh này', 'fly-' + index, 'compass', true);
+      const arrival = !property ? 'Có thể mua sau khi đáp, giá từ ' + gold(tilePrice(game, index)) : property.owner === game.active ? 'Đáp vào ô của bạn không thu phí.' : 'Phí ghé thăm khi đáp: ' + gold(landingFee(game, index));
+      detail.innerHTML += '<p class="game-dialog__detail game-dialog__detail--set">' + arrival + '</p>' + button('Xác nhận bay miễn phí', 'fly-' + index, 'compass', true);
     } else if (!previousGame && canControl() && game.phase === 'buy' && player(game).position === index) {
       const maxLvl = maxBuyLevel(game, index);
       detail.innerHTML += Array.from({ length: maxLvl + 1 }, (_, lvl) =>
@@ -702,7 +724,7 @@ function showTile(index: number, fromLandmarks = false) {
     description.textContent = tile.kind === 'start' ? 'Nhận ' + gold(goBonus(game)) + ' khi di chuyển qua hoặc dừng tại đây.'
       : tile.kind === 'fee' ? 'Nộp ' + gold(scaledMoney(game, tile.amount)) + '.'
       : tile.kind === 'jail' ? 'Ghé thăm miễn phí. Người bị tạm giữ có thể trả ' + gold(bailPrice(game)) + ' hoặc nghỉ một lượt.'
-      : tile.kind === 'festival' ? 'Nhận ' + gold(scaledMoney(game, tile.amount)) + ', 1 danh tiếng và nhân đôi phí tại một địa danh của bạn đến lượt tiếp theo.'
+      : tile.kind === 'festival' ? 'Nhận ' + gold(scaledMoney(game, tile.amount)) + ' và 1 danh tiếng. Tổ chức miễn phí. Game tự tính hệ số phí ghé thăm tối đa ×6 đến lượt tiếp theo của bạn.'
       : tile.description;
     detail.replaceChildren(description);
   }
@@ -716,11 +738,28 @@ function showResult() {
   text('result-title', champion === null ? 'Ván hòa' : playerName(game, champion) + ' chiến thắng');
   byId('result-detail').innerHTML = (victory ? '<p class="game-dialog__detail game-dialog__detail--set">' + tourGoals[victory.goal] + '.</p>' : '') + '<ol class="game-dialog__summary">' + standings(game).map(({ index, rank, total, assets }) => {
     const item = game.players[index];
-    return '<li class="game-dialog__result"><strong class="game-dialog__player">' + (rank === null ? '' : 'Hạng ' + rank + ' · ') + playerName(game, index) + '</strong><span class="game-dialog__score">' + (rank === null ? 'Đã bị loại' : number.format(total) + ' điểm') + '</span>' +
+    return '<li class="game-dialog__result"><strong class="game-dialog__player">' + (rank === null ? '' : 'Hạng ' + rank + ' · ') + playerName(game, index) + '</strong><span class="game-dialog__score">' + (item.withdrawn ? 'Đã rút lui' : rank === null ? 'Đã bị loại' : number.format(total) + ' điểm') + '</span>' +
       '<span class="game-dialog__detail">' + gold(item.gold) + ' · Tài sản ' + number.format(assets) + ' · Danh tiếng ' + item.fame + (item.debt ? ' · Nợ ' + number.format(item.debt) : '') + '</span>' +
       '<span class="game-dialog__detail">Đã ghé ' + item.visited.length + ' địa danh</span></li>';
   }).join('') + '</ol>';
   open(result);
+}
+
+function recordMatch() {
+  if (previousGame || rooms.hasSession || !profile || game.phase !== 'finished') return;
+  const won = winner(game) === 0;
+  if (!phpHost) {
+    window.dispatchEvent(new CustomEvent('heritage:match', { detail: { won, wager: currentWager } }));
+    return;
+  }
+  if (!matchTicket || settlingMatch) return;
+  const ticket = matchTicket;
+  settlingMatch = true;
+  void portal.finishMatch(ticket, won).then(() => {
+    if (matchTicket !== ticket) return;
+    matchTicket = '';
+    store(matchKey, null);
+  }).catch(() => {}).finally(() => { settlingMatch = false; });
 }
 function scheduleBot() {
   window.clearTimeout(timer);
@@ -834,9 +873,7 @@ async function applyTransition(step: Transition, action: Action, fromBot = false
   }
   if (game.phase === 'finished') {
     const champion = winner(game);
-    if (!previousGame && !rooms.current && profile) {
-      window.dispatchEvent(new CustomEvent('heritage:match', { detail: { won: champion === 0, wager: currentWager } }));
-    }
+    recordMatch();
     if (champion !== null) {
       three?.characterFX(champion, 'win');
       playSound([523, 659, 784, 1047]);
@@ -854,18 +891,45 @@ async function applyTransition(step: Transition, action: Action, fromBot = false
   scheduleBot();
 }
 
-function restart(mode: Mode, opponent: Opponent, role: 0 | 1, count: PlayerCount = 2, tourRules = false, budget: BudgetTier = 2, wager: WagerTier = 0, difficulty: BotDifficulty = 'normal', duration: MatchDuration = 30) {
-  if (busy || rooms.hasSession) return;
+async function restart(mode: Mode, opponent: Opponent, role: 0 | 1, count: PlayerCount = 2, tourRules = false, budget: BudgetTier = 2, wager: WagerTier = 0, difficulty: BotDifficulty = 'normal', duration: MatchDuration = 30) {
+  if (busy || rooms.hasSession || startingMatch) return;
+  let ticket = '';
+  if (phpHost && !previousGame && profile) {
+    startingMatch = true;
+    const account = profile.name;
+    if (pendingMatch?.amount !== wager || pendingMatch.account !== account) {
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      pendingMatch = { amount: wager, ticket: id, account };
+    }
+    try {
+      ticket = await portal.beginMatch(wager, pendingMatch.ticket);
+      pendingMatch = null;
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Không thể bắt đầu ván.');
+      return;
+    } finally { startingMatch = false; }
+  }
+  if (wager > 0 && !profile) {
+    window.alert('Bạn cần đăng nhập để chơi chế độ cược coin.');
+    return;
+  }
+  if (setup.open) setup.close();
   autoOpenedKey = '';
   restoredResult = false;
   rollOutcome = '';
-  currentWager = previousGame ? 0 : wager;
-  if (currentWager > 0 && profile) {
+  if (!previousGame) currentWager = wager;
+  if (!phpHost && !previousGame && currentWager > 0 && profile) {
     window.dispatchEvent(new CustomEvent('heritage:wager', { detail: { amount: currentWager } }));
   }
   three?.clearCharacterFX();
   game = newGame(mode, opponent, role, count, tourRules, budget, difficulty, duration);
-  if (!previousGame) store(savedGameKey, game);
+  if (!previousGame) {
+    store(savedGameKey, game);
+    if (phpHost) {
+      matchTicket = ticket;
+      store(matchKey, ticket ? { ticket, amount: wager, endsAt: game.endsAt } : null);
+    }
+  }
   three?.camera('reset');
   three?.setGame(game);
   render();
@@ -931,14 +995,6 @@ landmarkList.addEventListener('click', event => {
   if (!target) return;
   const tileIndex = Number(target.dataset.tile);
   landmarkDialog.close();
-  if (!previousGame && canControl() && canHostFestival(game, tileIndex)) {
-    void command({ type: 'festival', tile: tileIndex });
-    return;
-  }
-  if (!previousGame && canControl() && canFlyTo(game, tileIndex)) {
-    void command({ type: 'fly', tile: tileIndex });
-    return;
-  }
   showTile(tileIndex, true);
 });
 backToLandmarks.addEventListener('click', () => {
@@ -949,14 +1005,14 @@ startPractice.addEventListener('click', () => {
   if (busy || previousGame || rooms.hasSession) return;
   guideDialog.close();
   previousGame = game;
-  restart('quick', 'bot', 0);
+  void restart('quick', 'bot', 0);
 });
 byId('settings').addEventListener('click', () => open(settingsDialog));
 byId('replay').addEventListener('click', () => {
   restoredResult = false;
   result.close();
   if (rooms.current) rooms.show();
-  else restart(game.mode, game.opponent, game.playerCharacter, game.players.length as PlayerCount, game.tourRules, game.budget, currentWager, game.botDifficulty ?? 'normal', game.duration ?? 30);
+  else void restart(game.mode, game.opponent, game.playerCharacter, game.players.length as PlayerCount, game.tourRules, game.budget, currentWager, game.botDifficulty ?? 'normal', game.duration ?? 30);
 });
 setupForm.addEventListener('submit', event => {
   event.preventDefault();
@@ -978,8 +1034,7 @@ setupForm.addEventListener('submit', event => {
   const count = playerCounts.find(size => String(size) === choice);
   if (typeof mode !== 'string' || !Object.hasOwn(modes, mode) || (choice !== 'bot' && count === undefined)) return;
   activateSound();
-  setup.close();
-  restart(mode as Mode, choice === 'bot' ? 'bot' : 'local', form.get('character') === '1' ? 1 : 0, count, form.has('tour'), budget, wager, difficulty, duration);
+  void restart(mode as Mode, choice === 'bot' ? 'bot' : 'local', form.get('character') === '1' ? 1 : 0, count, form.has('tour'), budget, wager, difficulty, duration);
 });
 document.querySelectorAll<HTMLDialogElement>('.game-dialog').forEach(dialog => {
   dialog.querySelector('.button[data-close]')?.addEventListener('click', () => dialog.close());
@@ -1159,13 +1214,14 @@ function updateMatchTimer() {
     if (buildDialog.open) buildDialog.close();
     game = finishByTimeout(game);
     store(savedGameKey, game);
+    recordMatch();
     render();
     showResult();
   }
 }
 window.setInterval(updateMatchTimer, 1000);
 updateMatchTimer();
-mountPortal(page => {
+const portal = mountPortal(page => {
   playing = page;
   byId('game-layout').hidden = byId('site-header').hidden = !playing;
   if (playing) {
@@ -1198,6 +1254,7 @@ mountPortal(page => {
   scheduleBot();
 }, account => {
   profile = account;
+  if (phpHost && profile) recordMatch();
   three?.setEquipment(rooms.current?.game ? null : profile);
   render();
 });

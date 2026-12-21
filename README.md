@@ -28,13 +28,25 @@
 - **4 ô góc đặc biệt**:
   - **Bắt đầu (GO)**: nhận thưởng mỗi khi đi qua hoặc dừng lại.
   - **Thăm / Nhà tù**: ghé thăm bình thường, hoặc nộp phạt / nghỉ lượt nếu bị đưa vào tù.
-  - **Lễ hội**: nhận thưởng và chọn một địa danh đang sở hữu để **×2 phí ghé thăm**.
+  - **Lễ hội**: chọn một địa danh đang sở hữu để tổ chức miễn phí. Game cộng 1 vào hệ số cho mỗi mốc cấp 2, Khách sạn và Kỳ quan đã đạt, cho việc sở hữu trọn nhóm (hoặc có ít nhất 2 điểm biển nếu ô tổ chức là điểm biển) và cho việc đã ghé ít nhất 3 địa danh. Lễ hội kết thúc khi đến lượt tiếp theo của chủ ô.
   - **Sân bay**: chọn một địa danh bất kỳ trên bản đồ để bay thẳng tới.
 - **3 ô Cơ hội**, **3 ô Khí vận** và **2 ô Thuế** (*Thuế thu nhập* và *Thuế xa xỉ phẩm*).
 
 ## Cách chiến thắng
 
 - **Thắng bộ sưu tập**: sở hữu đủ **4 điểm biển** (hoặc trọn 1 cạnh bàn cờ / trọn 3 nhóm màu khi bật **Luật Tour**).
-- **Combo tăng phí**: sở hữu đủ một nhóm màu sẽ **×2 phí ghé thăm**; kết hợp với sự kiện **Lễ hội** có thể cộng dồn lên **×4**.
+- **Combo tăng phí**: sở hữu đủ một nhóm màu sẽ **×2 phí ghé thăm**. Khi có lễ hội, hệ số kết hợp được giới hạn ở **×6** so với phí gốc của ô địa danh.
 - **Loại trực tiếp**: người không đủ tiền thanh toán sẽ bị loại; người trụ lại cuối cùng giành chiến thắng (*Khách sạn* và *Kỳ quan* được bảo vệ khỏi mua lại và phá hủy).
 - **Hết giờ**: khi đồng hồ đếm ngược về `00:00`, hệ thống tự xếp hạng theo **tổng giá trị tài sản**.
+
+## Đưa game lên ByetHost
+
+1. Trong VistaPanel, tạo database trong **MySQL Databases**. Ghi lại **MySQL Hostname**, tên đầy đủ của database và **MySQL Username**. Bản upload sử dụng PHP 8.3 với PDO MySQL.
+2. Mở database vừa tạo trong **phpMyAdmin** và import file `server/php/schema.sql`.
+3. Trên máy, chạy `npm ci` rồi `npm run build:byethost`. Upload toàn bộ nội dung `dist-byethost/` vào `htdocs/` của tên miền game.
+4. Sao chép mẫu `server/php/config.php` thành `heritage-config.php` rồi đặt cạnh thư mục `htdocs/`. Điền `host`, `database`, `username` và `password` theo thông tin MySQL trong VistaPanel. Cổng mặc định là `3306`. Nếu host chỉ cho đặt cấu hình trong `htdocs/`, điền các giá trị vào `htdocs/api/config.php` và giữ lại file này khi cập nhật.
+5. Mở tên miền qua HTTPS và thử đăng ký tài khoản. Tạo phòng **LAN / Online** rồi mở link mời bằng một trình duyệt khác.
+
+Mỗi lần cập nhật, chạy `npm run build:byethost` và upload nội dung mới của `dist-byethost/`. Giữ nguyên database và file cấu hình đã điền. Tài khoản và xu từ bản Node.js/SQLite chưa được chuyển sang MySQL.
+
+Kiểm tra trên môi trường thử nghiệm sau khi import bảng bằng `node tests/byethost.mjs http://127.0.0.1:4180/`. Lệnh tạo một tài khoản thử và đóng phòng khi kiểm tra xong.

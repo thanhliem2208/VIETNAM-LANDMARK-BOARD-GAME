@@ -234,7 +234,7 @@ function createTileTexture(index: number, scale = 1000) {
     badgeColor = '#8a5208';
     badgeBg = 'rgba(184, 118, 16, 0.16)';
   } else if (tile.kind === 'festival') {
-    badgeText = '×2 PHÍ';
+    badgeText = 'ĐẾN ×6';
     badgeColor = '#9c4308';
     badgeBg = 'rgba(212, 110, 22, 0.16)';
   } else if (tile.kind === 'airport') {
