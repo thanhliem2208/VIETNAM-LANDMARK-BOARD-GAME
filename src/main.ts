@@ -3,16 +3,18 @@ import '@fontsource/playfair-display/vietnamese-700.css';
 import '@fontsource/playfair-display/latin-700.css';
 import './style.css';
 import './media.css';
-import { createIcons, BookOpen, Bot, Check, ChevronRight, Coins, Compass, Dice5, Flag, Map, Minus, Mountain, Play, Plus, RotateCcw, Scan, ScrollText, Settings, Sparkles, Star, UserRound, Users, X } from 'lucide';
-import { board, boardPosition, cards, characters, coast, coastTiles, comboMultiplier, hotelLevel, landmarkGroups, levels, modes, number, routes, routeTiles, sideLength, tileName } from './data.ts';
-import { act, actPractice, botAction, canBuy, canUpgrade, character, coastCount, collectionProgress, collectionVictory, hasCombo, isBotTurn, newGame, player, playerColor, playerCounts, playerName, practiceAction, restoreGame, standings, takeoverPrice, tourGoals, upgradePrice, visitFee, winner } from './game.ts';
-import type { Action, Game, Mode, Opponent, PlayerCount } from './game.ts';
+import { createIcons, BookOpen, Bot, Check, ChevronRight, Coins, Compass, Copy, Dice5, Flag, Map, Minus, Mountain, Play, Plus, RotateCcw, Scan, ScrollText, Settings, Sparkles, Star, UserRound, Users, X } from 'lucide';
+import { board, boardPosition, budgets, budgetTiers, cards, characters, coast, coastTiles, comboMultiplier, durationTiers, hotelLevel, landmarkGroups, levels, matchDurations, modes, number, propertyGroupOf, sideLength, tileName, wonderLevel } from './data.ts';
+import type { BudgetTier, MatchDuration } from './data.ts';
+import { act, actPractice, bailPrice, botAction, botDifficulties, buyPrice, canBuy, canFlyTo, canHostFestival, canUpgrade, character, coastCount, collectionProgress, collectionVictory, finishByTimeout, goBonus, hasCombo, isBotTurn, maxBuyLevel, newGame, player, playerColor, playerCounts, playerName, practiceAction, restoreGame, scaledMoney, standings, takeoverPrice, tilePrice, tourGoals, upgradePrice, visitFee, winner } from './game.ts';
+import type { Action, BotDifficulty, Game, Mode, Opponent, PlayerCount, Transition } from './game.ts';
 import type { createScene, Quality } from './scene.ts';
-import { avatars, diceSkins } from './equipment.ts';
-import type { Profile } from './equipment.ts';
+import { avatars, diceSkins, wagerTiers } from './equipment.ts';
+import type { Profile, WagerTier } from './equipment.ts';
 import { mountPortal } from './portal.ts';
+import { mountRooms } from './rooms.ts';
 
-const icons = { BookOpen, Bot, Check, ChevronRight, Coins, Compass, Dice5, Flag, Map, Minus, Mountain, Play, Plus, RotateCcw, Scan, ScrollText, Settings, Sparkles, Star, UserRound, Users, X };
+const icons = { BookOpen, Bot, Check, ChevronRight, Coins, Compass, Copy, Dice5, Flag, Map, Minus, Mountain, Play, Plus, RotateCcw, Scan, ScrollText, Settings, Sparkles, Star, UserRound, Users, X };
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const icon = (name: string) => '<i class="icon" data-lucide="' + name + '" aria-hidden="true"></i>';
 const drawIcons = () => createIcons({ icons });
@@ -25,6 +27,11 @@ const sceneStatus = byId('scene-status');
 const setup = byId<HTMLDialogElement>('setup-dialog');
 const result = byId<HTMLDialogElement>('result-dialog');
 const details = byId<HTMLDialogElement>('tile-dialog');
+const buildDialog = byId<HTMLDialogElement>('build-dialog');
+const buildGrid = byId('build-grid');
+const buildConfirm = byId<HTMLButtonElement>('build-confirm');
+const buildTotal = byId('build-total');
+const buildPass = byId<HTMLButtonElement>('build-pass');
 const landmarkDialog = byId<HTMLDialogElement>('landmark-dialog');
 const landmarkFilter = byId<HTMLSelectElement>('landmark-filter');
 const landmarkList = byId('landmark-list');
@@ -72,7 +79,11 @@ let tileShown = 0;
 let restoredResult = game.phase === 'finished';
 let rollOutcome = '';
 let playing = false;
+let currentWager: WagerTier = 0;
 let profile: Profile | null = null;
+let offlineGame: Game | null = null;
+let clockOffset = 0;
+const canControl = (): boolean => rooms.hasSession ? Boolean(rooms.current?.game && rooms.current.seat === game.active && rooms.connected) : !isBotTurn(game);
 let avatarThumbs: Record<string, string> = {};
 const loadingThumbs = new Set<string>();
 
@@ -109,17 +120,18 @@ function renderDiceBadge(value: number) {
     + '</span><span class="turn-panel__dice-num">' + value + '</span>';
 }
 
-const tileColors = { start: '#f2c779', card: '#bba3e8', transit: '#a5cdce', fee: '#eea38d', festival: '#f1c16d', rest: '#c4d9a2' };
+const tileColors = { start: '#f2c779', jail: '#9fb0bd', festival: '#f1c16d', airport: '#72c2eb', chance: '#f4b566', chest: '#8cc7f0', fee: '#eea38d' };
 
 const markers = board.map((tile, index) => {
   const marker = document.createElement('button');
   marker.type = 'button';
   const coastal = tile.kind === 'landmark' && tile.landmark.coast;
+  const groupInfo = propertyGroupOf(index);
   marker.className = 'tile-marker' + (tile.kind === 'landmark' ? ' tile-marker--landmark' : '') + (coastal ? ' tile-marker--coast' : '');
   const [column, row] = boardPosition(index);
   if (row === 0 || row === sideLength) marker.classList.add('tile-marker--horizontal');
   marker.style.setProperty('--tile-position', (row + 1) + ' / ' + (column + 1));
-  marker.style.setProperty('--tile-color', tile.kind === 'landmark' ? (coastal ? coast : routes[Math.floor(index / sideLength)]).color : tileColors[tile.kind]);
+  marker.style.setProperty('--tile-color', tile.kind === 'landmark' ? (groupInfo?.color ?? coast.color) : tileColors[tile.kind]);
   marker.innerHTML = '<span class="tile-marker__number">' + String(index + 1).padStart(2, '0') + '</span><span class="tile-marker__label">' + tileName(tile) + '</span><span class="tile-marker__owner" aria-hidden="true" hidden></span><span class="tile-marker__players" aria-hidden="true" hidden></span>';
   marker.addEventListener('click', () => showTile(index));
   byId('markers').append(marker);
@@ -133,7 +145,15 @@ const coastButtons = coastTiles.map(index => {
   byId('coast-tiles').append(button);
   return button;
 });
-byId('mode-options').innerHTML = Object.entries(modes).map(([mode, config]) => '<option class="game-dialog__option" value="' + mode + '">' + config.name + ' · ' + config.rounds + ' vòng</option>').join('');
+byId('mode-options').innerHTML = Object.entries(modes).map(([mode, config]) => '<option class="game-dialog__option" value="' + mode + '">' + config.name + '</option>').join('');
+byId('budget-options').innerHTML = budgetTiers.map(tier => '<option class="game-dialog__option" value="' + tier + '">' + budgets[tier].name + ' (' + number.format(budgets[tier].start) + 'đ)</option>').join('');
+byId('duration-options').innerHTML = durationTiers.map(tier => '<option class="game-dialog__option" value="' + tier + '">' + matchDurations[tier] + '</option>').join('');
+byId('wager-options').innerHTML = wagerTiers.map(tier => '<option class="game-dialog__option" value="' + tier + '">' + (tier === 0 ? 'Chơi thường · Thắng +40 xu' : 'Cược ' + tier + ' xu · Thắng +' + (tier * 2) + ' xu') + '</option>').join('');
+byId('difficulty-options').innerHTML = Object.entries(botDifficulties).map(([key, label]) => '<option class="game-dialog__option" value="' + key + '">' + label + '</option>').join('');
+const syncDifficultyVisibility = () => {
+  byId('difficulty-field').hidden = byId<HTMLSelectElement>('opponent-options').value !== 'bot';
+};
+byId('opponent-options').addEventListener('change', syncDifficultyVisibility);
 const characterOptions = byId<HTMLSelectElement>('character-options');
 const opponentOptions = byId<HTMLSelectElement>('opponent-options');
 for (const count of playerCounts) {
@@ -169,12 +189,232 @@ function activateSound() {
     if (audio.state === 'suspended') void audio.resume().catch(() => {});
   } catch {}
 }
-const gold = (amount: number) => number.format(amount) + ' vàng';
+const gold = (amount: number) => number.format(amount) + 'đ';
 const pawnLabel = (index: number) => index === 1 && game.opponent === 'bot' ? 'M' : 'P' + (index + 1);
 const levelLabel = (level: number) => 'Cấp ' + level + ' · ' + levels[level];
 const button = (label: string, action: string, glyph: string, primary = false, disabled = false) =>
   '<button class="button' + (primary ? ' button--primary' : '') + '" type="button" data-action="' + action + '"' + (disabled ? ' disabled' : '') + '>' + icon(glyph) + '<span class="button__label">' + label + '</span></button>';
 const takeoverButton = (price: number) => button('Mua lại · ' + gold(price), 'takeover', 'coins', true, player(game).gold < price);
+
+const billStackMeta = [
+  { value: 500_000, label: '500K', cls: '500k' },
+  { value: 200_000, label: '200K', cls: '200k' },
+  { value: 100_000, label: '100K', cls: '100k' },
+  { value: 50_000, label: '50K', cls: '50k' },
+  { value: 20_000, label: '20K', cls: '20k' },
+  { value: 10_000, label: '10K', cls: '10k' },
+] as const;
+
+function distributeCash(total: number) {
+  let remain = Math.max(0, Math.floor(total / 10_000) * 10_000);
+  const counts: Record<number, number> = {};
+  const shares = [
+    { value: 500_000, ratio: 0.5 },
+    { value: 200_000, ratio: 0.22 },
+    { value: 100_000, ratio: 0.14 },
+    { value: 50_000, ratio: 0.08 },
+    { value: 20_000, ratio: 0.04 },
+    { value: 10_000, ratio: 0.02 },
+  ];
+  const initial = remain;
+  for (const s of shares) {
+    if (s.value === 10_000) break;
+    const give = Math.floor((initial * s.ratio) / s.value);
+    const actual = Math.min(give, Math.floor(remain / s.value));
+    if (actual > 0) {
+      counts[s.value] = actual;
+      remain -= actual * s.value;
+    }
+  }
+  for (const denom of billStackMeta) {
+    const extra = Math.floor(remain / denom.value);
+    if (extra > 0) {
+      counts[denom.value] = (counts[denom.value] ?? 0) + extra;
+      remain -= extra * denom.value;
+    }
+  }
+  return billStackMeta
+    .map(denom => ({ label: denom.label, cls: denom.cls, count: counts[denom.value] ?? 0 }))
+    .filter(stack => stack.count > 0);
+}
+
+let lastWalletTotal = -1;
+function renderWallet() {
+  const walletEl = byId('player-wallet');
+  const ownerIndex = rooms.current?.game ? rooms.current.seat : game.opponent === 'bot' ? 0 : game.active;
+  const owner = game.players[ownerIndex];
+  if (!owner) {
+    walletEl.hidden = true;
+    return;
+  }
+  walletEl.hidden = false;
+  const stacks = distributeCash(owner.gold);
+  const ownerLabel = rooms.current?.game || game.opponent === 'bot' ? 'Tiền của bạn' : playerName(game, ownerIndex);
+  const cardsHtml = stacks.length
+    ? stacks.map((stack, idx) => {
+      const layers = Math.min(10, Math.max(1, stack.count));
+      const sheets = Array.from({ length: layers }, (_, li) => {
+        const isTop = li === layers - 1;
+        return '<span class="wallet-3d__sheet' + (isTop ? ' wallet-3d__sheet--top' : '') + '" style="--layer:' + li + '">'
+          + (isTop ? '<span class="wallet-3d__bill-label">' + stack.label + '</span>' : '')
+          + '</span>';
+      }).join('');
+      return '<div class="wallet-3d__pile wallet-3d__bill--' + stack.cls + '" style="--i:' + idx + ';--layers:' + layers + '">'
+        + '<div class="wallet-3d__stack">' + sheets + '</div>'
+        + '<span class="wallet-3d__bill-count">×' + stack.count + '</span>'
+        + '</div>';
+    }).join('')
+    : '<span class="wallet-3d__empty">Hết tiền mặt</span>';
+  const nextHtml = '<div class="wallet-3d__head">'
+    + '<span class="wallet-3d__title">' + ownerLabel + '</span>'
+    + '<strong class="wallet-3d__total">' + gold(owner.gold) + '</strong>'
+    + '</div>'
+    + '<div class="wallet-3d__fan">' + cardsHtml + '</div>';
+  if (walletEl.dataset.markup !== nextHtml) {
+    walletEl.dataset.markup = nextHtml;
+    walletEl.innerHTML = nextHtml;
+    if (lastWalletTotal !== -1 && lastWalletTotal !== owner.gold) {
+      walletEl.classList.remove('wallet-3d--pulse');
+      void walletEl.offsetWidth;
+      walletEl.classList.add('wallet-3d--pulse');
+    }
+    lastWalletTotal = owner.gold;
+  }
+}
+
+function buildingSvg(level: number, accent: string) {
+  if (level === 0) return '<svg class="build-card__svg" viewBox="0 0 80 64" aria-hidden="true"><ellipse cx="40" cy="52" rx="22" ry="7" fill="#2c4438"/><rect x="33" y="14" width="4" height="38" rx="2" fill="#d9c6a3"/><path d="M37 16 L60 24 L37 33 Z" fill="' + accent + '"/></svg>';
+  if (level === 1) return '<svg class="build-card__svg" viewBox="0 0 80 64" aria-hidden="true"><rect x="18" y="34" width="44" height="20" rx="3" fill="#f3e6ca"/><polygon points="12,35 40,16 68,35" fill="' + accent + '"/><rect x="34" y="40" width="12" height="14" rx="2" fill="#5e3b24"/><rect x="23" y="40" width="8" height="7" rx="1" fill="#ffe28a"/><rect x="49" y="40" width="8" height="7" rx="1" fill="#ffe28a"/></svg>';
+  if (level === 2) return '<svg class="build-card__svg" viewBox="0 0 80 64" aria-hidden="true"><rect x="16" y="22" width="48" height="32" rx="3" fill="#f4e9d2"/><polygon points="10,24 40,8 70,24" fill="' + accent + '"/><rect x="16" y="36" width="48" height="3" fill="' + accent + '"/><rect x="23" y="27" width="9" height="7" fill="#ffe082"/><rect x="48" y="27" width="9" height="7" fill="#ffe082"/><rect x="23" y="41" width="9" height="7" fill="#ffe082"/><rect x="48" y="41" width="9" height="7" fill="#ffe082"/><rect x="36" y="42" width="8" height="12" fill="#5c3921"/></svg>';
+  if (level === 3) return '<svg class="build-card__svg" viewBox="0 0 80 64" aria-hidden="true"><rect x="8" y="46" width="64" height="10" rx="4" fill="#3bbcd1"/><rect x="12" y="24" width="24" height="24" rx="3" fill="#f7ebd4"/><polygon points="8,26 24,12 40,26" fill="' + accent + '"/><rect x="44" y="24" width="24" height="24" rx="3" fill="#f7ebd4"/><polygon points="40,26 56,12 72,26" fill="' + accent + '"/><rect x="20" y="31" width="8" height="7" fill="#ffe082"/><rect x="52" y="31" width="8" height="7" fill="#ffe082"/></svg>';
+  if (level === 4) return '<svg class="build-card__svg" viewBox="0 0 80 64" aria-hidden="true"><rect x="18" y="10" width="44" height="44" rx="3" fill="#f5ecd8"/><rect x="14" y="8" width="52" height="6" rx="2" fill="' + accent + '"/><rect x="14" y="22" width="52" height="3" fill="' + accent + '"/><rect x="14" y="36" width="52" height="3" fill="' + accent + '"/><rect x="24" y="16" width="8" height="5" fill="#ffd966"/><rect x="36" y="16" width="8" height="5" fill="#ffd966"/><rect x="48" y="16" width="8" height="5" fill="#ffd966"/><rect x="24" y="28" width="8" height="5" fill="#ffd966"/><rect x="36" y="28" width="8" height="5" fill="#ffd966"/><rect x="48" y="28" width="8" height="5" fill="#ffd966"/><rect x="34" y="43" width="12" height="11" fill="#5b3a22"/></svg>';
+  return '<svg class="build-card__svg" viewBox="0 0 80 64" aria-hidden="true"><rect x="10" y="48" width="60" height="8" rx="3" fill="#b88928"/><rect x="16" y="34" width="48" height="16" rx="2" fill="#fff2cc"/><rect x="24" y="22" width="32" height="14" rx="2" fill="' + accent + '"/><polygon points="32,22 40,6 48,22" fill="#ffd966"/><circle cx="40" cy="8" r="4.5" fill="#fff4b8"/><ellipse cx="40" cy="14" rx="14" ry="4" fill="none" stroke="#ffcf54" stroke-width="2"/></svg>';
+}
+
+let autoOpenedKey = '';
+let buildState: { index: number; isBuy: boolean; selectedLevel: number; maxAffordable: number; upgradeLevel: number } | null = null;
+
+function syncBuildCards() {
+  if (!buildState) return;
+  const { index, isBuy, selectedLevel, upgradeLevel } = buildState;
+  const cardsEls = buildGrid.querySelectorAll<HTMLElement>('[data-level]');
+  cardsEls.forEach(card => {
+    const lvl = Number(card.dataset.level);
+    const input = card.querySelector<HTMLInputElement>('.build-card__check');
+    const checked = isBuy ? (selectedLevel >= 0 && lvl <= selectedLevel) : (lvl === upgradeLevel && selectedLevel === upgradeLevel);
+    card.classList.toggle('build-card--checked', checked);
+    if (input) input.checked = checked;
+  });
+  if (isBuy) {
+    if (selectedLevel >= 0) {
+      const cost = buyPrice(game, index, selectedLevel);
+      const label = selectedLevel === 0 ? 'Cắm cờ' : 'Cấp ' + selectedLevel;
+      buildTotal.textContent = 'Tổng: ' + gold(cost);
+      buildConfirm.textContent = 'Xác nhận mua (' + label + ')';
+      buildConfirm.disabled = !canBuy(game, selectedLevel);
+    } else {
+      buildTotal.textContent = 'Chưa chọn cấp xây dựng';
+      buildConfirm.textContent = 'Xác nhận mua';
+      buildConfirm.disabled = true;
+    }
+  } else {
+    const cost = upgradePrice(game, index) ?? 0;
+    if (selectedLevel === upgradeLevel) {
+      buildTotal.textContent = 'Nâng cấp: ' + gold(cost);
+      buildConfirm.textContent = 'Xác nhận nâng cấp';
+      buildConfirm.disabled = player(game).gold < cost;
+    } else {
+      buildTotal.textContent = 'Chưa chọn nâng cấp';
+      buildConfirm.textContent = 'Xác nhận nâng cấp';
+      buildConfirm.disabled = true;
+    }
+  }
+}
+
+function openBuildPopup(index: number) {
+  if (!canControl()) return;
+  if (busy || modalOpen()) return;
+  const tile = board[index];
+  if (tile?.kind !== 'landmark') return;
+  const isBuy = game.phase === 'buy' && player(game).position === index;
+  const property = game.properties[index];
+  const isUpgrade = canUpgrade(game, index);
+  if (!isBuy && !isUpgrade) return;
+  const noBuildings = Boolean(tile.landmark.coast || tile.landmark.category === 'station' || tile.landmark.category === 'utility');
+  const accent = propertyGroupOf(index)?.color ?? coast.color;
+  const hasSetCombo = hasCombo(game, index);
+  const hasFest = game.festivalTile === index;
+  const multNote = [hasSetCombo && 'Combo đủ nhóm ×' + comboMultiplier, hasFest && 'Sự kiện Lễ hội ×2'].filter(Boolean).join(' · ');
+  text('build-title', tile.landmark.name);
+  text('build-sub', (isBuy
+    ? (noBuildings ? 'Điểm đặc biệt · Chỉ mua đất cắm cờ' : 'Tự động tích các cấp đủ tiền · Bạn có thể bỏ tích nếu muốn')
+    : 'Hiện tại: Cấp ' + (property?.level ?? 0) + ' · ' + levels[property?.level ?? 0] + ' — Chọn nâng cấp')
+    + (multNote ? ' · ' + multNote : ''));
+  buildPass.textContent = isBuy ? 'Bỏ qua' : 'Đóng';
+  const maxLvl = maxBuyLevel(game, index);
+  let maxAffordable = -1;
+  if (isBuy) {
+    for (let lvl = 0; lvl <= maxLvl; lvl++) {
+      if (canBuy(game, lvl)) maxAffordable = lvl;
+    }
+  }
+  const upgradeLevel = property ? property.level + 1 : -1;
+  const upgradeAffordable = isUpgrade && player(game).gold >= (upgradePrice(game, index) ?? Infinity);
+  buildState = {
+    index,
+    isBuy,
+    selectedLevel: isBuy ? maxAffordable : (upgradeAffordable ? upgradeLevel : -1),
+    maxAffordable,
+    upgradeLevel,
+  };
+  const totalCards = noBuildings ? [0] : [0, 1, 2, 3, 4, 5];
+  buildGrid.innerHTML = totalCards.map(lvl => {
+    const toll = visitFee(game, index, lvl);
+    let cost = 0;
+    let locked = false;
+    let lockReason = '';
+    let selectable = false;
+    let isCurrent = false;
+    if (isBuy) {
+      if (lvl <= maxLvl) {
+        cost = buyPrice(game, index, lvl);
+        if (canBuy(game, lvl)) selectable = true;
+        else { locked = true; lockReason = 'Thiếu tiền'; }
+      } else {
+        locked = true;
+        lockReason = lvl === hotelLevel ? 'Vòng 2+' : 'Cần Khách sạn';
+      }
+    } else if (property) {
+      isCurrent = lvl === property.level;
+      if (lvl === upgradeLevel) {
+        cost = upgradePrice(game, index) ?? 0;
+        if (upgradeAffordable) selectable = true;
+        else { locked = true; lockReason = 'Thiếu tiền'; }
+      } else {
+        locked = true;
+        lockReason = isCurrent ? 'Hiện tại' : lvl < property.level ? 'Đã qua' : lvl === wonderLevel ? 'Cần Khách sạn' : 'Nâng từng cấp';
+      }
+    }
+    const cls = 'build-card'
+      + (lvl === wonderLevel ? ' build-card--wonder' : '')
+      + (isCurrent ? ' build-card--current' : '')
+      + (locked ? ' build-card--locked' : '');
+    const checkHtml = selectable
+      ? '<input class="build-card__check" type="checkbox" aria-label="Chọn ' + (lvl === 0 ? 'Cắm cờ' : levels[lvl]) + '">'
+      : '';
+    return '<label class="' + cls + '"' + (selectable ? ' data-level="' + lvl + '"' : '') + '>'
+      + checkHtml
+      + buildingSvg(lvl, accent)
+      + '<strong class="build-card__name">' + (lvl === 0 ? 'Cắm cờ' : lvl === wonderLevel ? 'Kỳ quan' : 'Cấp ' + lvl + ' · ' + levels[lvl]) + '</strong>'
+      + '<span class="build-card__toll">Phí: ' + gold(toll) + '</span>'
+      + (lockReason
+        ? '<span class="build-card__badge">' + lockReason + '</span>'
+        : '<span class="build-card__price">' + gold(cost) + '</span>')
+      + '</label>';
+  }).join('');
+  syncBuildCards();
+  buildDialog.showModal();
+}
 
 function render() {
   const traveler = player(game);
@@ -184,15 +424,18 @@ function render() {
   const practice = previousGame !== null;
   const next = practice ? practiceAction(game) : null;
   const takeover = game.phase === 'takeover' ? takeoverPrice(game) : undefined;
-  startPractice.disabled = practice || busy;
-  newGameButton.disabled = practice || busy;
-  text('round', practice ? 'Chơi thử' : 'Vòng ' + game.round + '/' + modes[game.mode].rounds);
-  text('mode-label', practice ? 'Thực hành' : (game.tourRules ? 'Tour · ' : '') + modes[game.mode].name);
+  const room = rooms.current;
+  startPractice.disabled = practice || busy || rooms.hasSession;
+  newGameButton.disabled = practice || busy || rooms.hasSession;
+  byId<HTMLButtonElement>('room-open').disabled = practice || busy;
+  text('round', practice ? 'Chơi thử' : 'Vòng ' + game.round + '/' + Math.max(game.round, modes[game.mode].rounds));
+  const botLabel = game.opponent === 'bot' ? 'Máy ' + botDifficulties[game.botDifficulty ?? 'normal'] + ' · ' : '';
+  text('mode-label', practice ? 'Thực hành' : (room ? 'Phòng ' + room.code + ' · ' : botLabel + (currentWager > 0 ? 'Cược ' + currentWager + ' xu · ' : '')) + (game.tourRules ? 'Tour · ' : '') + modes[game.mode].name);
   text('board-location', 'Ô ' + (traveler.position + 1) + ' · ' + tileName(target));
   text('board-turn', game.phase === 'finished' ? 'Ván đã kết thúc' : 'Lượt của ' + active);
   byId('players').innerHTML = game.players.map((item, index) => {
     const role: 0 | 1 = index < 2 && character(game, index) === 1 ? 1 : 0;
-    const look = index === 0
+    const look = index === 0 && !room
       ? avatars.find(entry => entry.id === profile?.avatar) ?? avatars.find(entry => entry.id === defaultAvatarId(index, role))
       : avatars.find(entry => entry.id === defaultAvatarId(index, role));
     if (look) ensureAvatarThumb(look.id);
@@ -203,12 +446,12 @@ function render() {
     return '<article class="player-corner player-corner--' + index + (game.active === index && game.phase !== 'finished' ? ' player-corner--active' : '') + (item.eliminated ? ' player-corner--eliminated' : '') + '" style="--player-color:' + playerColor(game, index) + '">' +
       avatarMarkup +
       '<div class="player-corner__body">' +
-      '<strong class="player-corner__name">' + playerName(game, index) + (item.eliminated ? ' · Loại' : '') + '</strong>' +
+      '<strong class="player-corner__name">' + playerName(game, index) + (room?.seat === index ? ' (Bạn)' : '') + (room?.game && !room.seats.includes(index) ? ' · Đã rời' : '') + (item.eliminated ? ' · Loại' : '') + '</strong>' +
       '<div class="player-corner__wealth">' +
-      '<span class="player-corner__stat player-corner__stat--total" title="Vàng">' + icon('coins') + '<span class="player-corner__num">' + number.format(item.gold) + '</span></span>' +
-      (item.debt ? '<span class="player-corner__stat player-corner__stat--debt">-' + number.format(item.debt) + '</span>' : '') +
+      '<span class="player-corner__stat player-corner__stat--total" title="Tiền">' + icon('coins') + '<span class="player-corner__num">' + number.format(Math.max(0, item.gold)) + '</span></span>' +
       '</div></div></article>';
   }).join('');
+  if (!room && profile?.displayName) byId('players').querySelector('.player-corner__name')!.textContent = profile.displayName + (game.players[0].eliminated ? ' · Loại' : '');
 
   const diceScore = byId('dice-score');
   diceScore.hidden = !game.dice || busy;
@@ -216,7 +459,7 @@ function render() {
     diceScore.innerHTML = renderDiceBadge(game.dice);
     diceScore.setAttribute('aria-label', 'Xúc xắc: ' + game.dice);
   }
-  const skin = game.active === 0 ? diceSkins.find(item => item.id === profile?.dice) : undefined;
+  const skin = !room && game.active === 0 ? diceSkins.find(item => item.id === profile?.dice) : undefined;
   diceScore.style.setProperty('--dice-tone', skin?.color ?? '');
   diceScore.style.setProperty('--dice-ink', skin?.ink ?? '');
   diceScore.style.setProperty('--dice-trim', skin?.trim ?? '');
@@ -230,21 +473,44 @@ function render() {
   } else if (practice && !next) {
     status = 'Đã hoàn thành lượt chơi thử';
     hint = 'Máy đã trả phí ghé thăm. Số vàng nhận được nằm trong Nhật ký hành trình.';
+  } else if (rooms.hasSession && !room?.game) {
+    status = !rooms.connected ? 'Mất kết nối với phòng' : room ? 'Đang chờ bắt đầu ván' : 'Đang kết nối lại với phòng';
+    controls = button('Mở phòng', 'open-room', 'users', true);
   } else if (game.phase === 'finished') {
     status = 'Ván chơi đã kết thúc';
     controls = button('Xem kết quả', 'result', 'flag', true);
   } else if (bot) {
     hint = 'Máy đang tính nước đi…';
     controls = button('Đang chờ đến lượt', 'roll', 'dice-5', true, true);
+  } else if (room && !canControl()) {
+    hint = rooms.connected ? 'Đang chờ ' + active.toLowerCase() + ' hoàn thành lượt.' : 'Mất kết nối. Đang kết nối lại…';
+  } else if (game.phase === 'roll' && traveler.jailed) {
+    status = 'Đang bị tạm giữ';
+    hint = 'Trả phí để tung ngay hoặc nghỉ một lượt.';
+    controls = button('Trả ' + gold(bailPrice(game)) + ' và tung', 'roll', 'dice-5', true, traveler.gold < bailPrice(game)) + button('Nghỉ một lượt', 'wait-jail', 'chevron-right');
   } else if (game.phase === 'roll') {
     hint = practice ? 'Tung xúc xắc để đến Cố đô Huế.' : tileName(target);
     controls = button('Tung xúc xắc', 'roll', 'dice-5', true);
   } else if (game.phase === 'buy' && target.kind === 'landmark') {
     status = target.landmark.name;
-    const goal = target.landmark.coast ? 'Điểm biển ' + (coastCount(game, game.active) + 1) + ' / ' + coastTiles.length : routes[Math.floor(traveler.position / sideLength)].name;
-    hint = practice ? 'Mua địa danh để thu phí khi đối thủ ghé qua.' : canBuy(game) ? goal + ' · Phí cơ bản ' + gold(target.landmark.tolls[0]) : 'Số vàng hiện tại không đủ để mua.';
-    controls = button('Mua · ' + gold(target.landmark.price), 'buy', 'coins', true, !canBuy(game));
+    const groupInfo = propertyGroupOf(traveler.position);
+    const maxLvl = maxBuyLevel(game, traveler.position);
+    const goal = target.landmark.coast ? 'Điểm biển ' + (coastCount(game, game.active) + 1) + ' / ' + coastTiles.length : (groupInfo?.name ?? '');
+    hint = practice
+      ? 'Chọn cấp nhà muốn mua.'
+      : canBuy(game, 0)
+        ? (maxLvl > 0 ? goal + ' · Tối đa cấp ' + maxLvl : goal + ' · Phí cơ bản ' + gold(target.landmark.tolls[0]))
+        : 'Số tiền hiện tại không đủ để mua.';
+    controls = button('Chọn xây dựng', 'open-build', 'star', true, !canBuy(game, 0));
     if (!practice) controls += button('Bỏ qua', 'pass', 'chevron-right');
+  } else if (game.phase === 'festival') {
+    status = 'Lễ hội · Chọn địa danh';
+    hint = 'Bấm trực tiếp lên địa danh của bạn trên bàn cờ để nhân đôi phí ghé thăm.';
+    controls = button('Chọn địa danh', 'festival-list', 'sparkles', true) + button('Bỏ qua', 'pass', 'chevron-right');
+  } else if (game.phase === 'airport') {
+    status = 'Sân bay · Chọn nơi bay tới';
+    hint = 'Bay thẳng đến địa danh và xử lý ô đích. Không có thưởng qua Bắt đầu.';
+    controls = button('Chọn điểm đến', 'airport-list', 'compass', true) + button('Bỏ qua', 'pass', 'chevron-right');
   } else if (takeover !== undefined) {
     status = 'Mua lại ' + tileName(target);
     hint = traveler.gold < takeover ? 'Số vàng còn lại sau khi trả phí không đủ để mua lại.' : 'Bạn đã trả phí ghé thăm. Mua lại sẽ giữ nguyên cấp của địa danh.';
@@ -260,12 +526,12 @@ function render() {
     }
     if (next?.type === 'upgrade') {
       controls += button('Nâng cấp ' + tileName(board[next.tile]) + ' · ' + gold(upgradePrice(game, next.tile)!), 'upgrade-' + next.tile, 'star', true);
-    } else if (!practice && game.properties.some((_, index) => canUpgrade(game, index))) {
-      controls += button('Chọn địa danh nâng cấp', 'upgrade-list', 'star');
+    } else if (!previousGame && canUpgrade(game, traveler.position)) {
+      controls += button('Nâng cấp ' + tileName(target), 'open-build', 'star', true);
     }
   }
   const drawn = game.lastCard === null ? null : cards[game.lastCard];
-  if (drawn && !busy) hint = [drawn.name + ' · ' + drawn.description, game.phase === 'takeover' ? hint : ''].filter(Boolean).join(' ');
+  if (drawn && !busy && (!room || canControl())) hint = [drawn.name + ' · ' + drawn.description, hint].filter(Boolean).join(' ');
   if (practice && !busy) controls += button(next ? 'Thoát chơi thử' : 'Về ván chơi', 'exit-practice', 'rotate-ccw', !next);
   text('turn-status', status);
   text('turn-hint', hint);
@@ -288,7 +554,7 @@ function render() {
     const progress = collectionProgress(game, game.active);
     const closest = progress.lines.reduce((best, line) => line.total - line.owned < best.total - best.owned ? line : best);
     text('tour-routes', 'Dãy màu: ' + progress.routes + '/3');
-    text('tour-line', 'Cạnh gần nhất: ' + routes[progress.lines.indexOf(closest)].name + ' ' + closest.owned + '/' + closest.total);
+    text('tour-line', 'Cạnh gần nhất: cạnh ' + (progress.lines.indexOf(closest) + 1) + ' (' + closest.owned + '/' + closest.total + ')');
   }
   coastButtons.forEach((button, slot) => {
     const index = coastTiles[slot];
@@ -314,6 +580,7 @@ function render() {
     const here = game.players.flatMap((item, slot) => !item.eliminated && item.position === index ? [slot] : []);
     const property = game.properties[index];
     marker.classList.toggle('tile-marker--combo', hasCombo(game, index));
+    marker.classList.toggle('tile-marker--festival', game.festivalTile === index);
     marker.classList.toggle('tile-marker--owned', Boolean(property));
     marker.classList.toggle('tile-marker--occupied', here.length > 0);
     marker.setAttribute('aria-current', index === traveler.position && game.phase !== 'finished' ? 'step' : 'false');
@@ -338,7 +605,13 @@ function render() {
     }));
     pieces.hidden = !here.length;
   });
+  renderWallet();
   drawIcons();
+  const promptKey = game.round + ':' + game.active + ':' + traveler.position + ':' + game.phase + ':' + (game.properties[traveler.position]?.level ?? -1);
+  if (playing && !busy && canControl() && !modalOpen() && (canBuy(game) || canUpgrade(game, traveler.position)) && autoOpenedKey !== promptKey) {
+    autoOpenedKey = promptKey;
+    openBuildPopup(traveler.position);
+  }
 }
 
 const modalOpen = () => document.querySelector('.game-dialog[open]') !== null;
@@ -357,8 +630,8 @@ function renderLandmarks() {
       if ((filter === 'mine' && property?.owner !== game.active) || (filter === 'available' && property)) return '';
       const tile = board[index];
       if (tile.kind !== 'landmark') return '';
-      const summary = property ? playerName(game, property.owner) + ' · ' + levelLabel(property.level) : 'Chưa có chủ · ' + gold(tile.landmark.price);
-      const cost = !previousGame && !isBotTurn(game) && canUpgrade(game, index) ? upgradePrice(game, index) : undefined;
+      const summary = property ? playerName(game, property.owner) + ' · ' + levelLabel(property.level) : 'Chưa có chủ · ' + gold(tilePrice(game, index));
+      const cost = !previousGame && canControl() && canUpgrade(game, index) ? upgradePrice(game, index) : undefined;
       return '<li class="landmark-list__item"><button class="button landmark-list__tile" type="button" data-tile="' + index + '">' +
         '<span class="landmark-list__name">' + tile.landmark.name + '</span><span class="landmark-list__summary">' + summary + '</span>' +
         '<span class="landmark-list__fee">Phí ' + gold(visitFee(game, index)) + '</span>' +
@@ -388,26 +661,49 @@ function showTile(index: number, fromLandmarks = false) {
   if (tile.kind === 'landmark') {
     const data = tile.landmark;
     const property = game.properties[index];
-    const side = Math.floor(index / sideLength);
-    const set = data.coast ? 'Bộ 4 điểm biển · Sở hữu đủ bộ để thắng ngay' : routes[side].name + ' · ' + routeTiles[side].map(tile => tileName(board[tile])).join(', ');
-    const protection = property?.level === hotelLevel ? ' · Được bảo vệ khỏi phá hủy và mua lại' : '';
+    const groupInfo = propertyGroupOf(index);
+    const noUpgrade = Boolean(data.coast || data.category === 'station' || data.category === 'utility');
+    const set = data.category === 'station'
+      ? 'Ga & Bến xe · Phí tăng theo số bến sở hữu (50 / 100 / 200 / 400)'
+      : data.category === 'utility'
+      ? 'Tiện ích · Phí = xúc xắc × 10 (×20 nếu sở hữu đủ 2 ô)'
+      : (groupInfo?.name ?? coast.name) + (data.coast ? ' · Điểm biển thắng sớm khi đủ 4' : '');
+    const protection = property && property.level >= hotelLevel ? ' · Được bảo vệ khỏi phá hủy và mua lại' : '';
     const nextCost = upgradePrice(game, index);
-    detail.innerHTML = '<p class="game-dialog__detail">' + data.description + '</p><p class="game-dialog__detail game-dialog__detail--set">' + set + '</p>' +
-      '<p class="game-dialog__detail">' + (property ? playerName(game, property.owner) + ' · ' + levelLabel(property.level) + protection : 'Chưa có chủ · Giá ' + gold(data.price)) + '</p>' +
-      '<p class="game-dialog__detail">Phí ghé thăm: ' + gold(visitFee(game, index)) + (data.coast ? '' : hasCombo(game, index) ? ' · Combo ×' + comboMultiplier + ' đang bật' : ' · Phí ×' + comboMultiplier + ' khi sở hữu trọn dãy') + '</p>' +
-      (data.coast ? '<p class="game-dialog__detail">Điểm biển chỉ cắm cờ sở hữu.</p>' : property && nextCost !== undefined ? '<p class="game-dialog__detail">' + levelLabel(property.level + 1) + ' · Nâng cấp ' + gold(nextCost) + ' · Phí ghé thăm ' + gold(visitFee(game, index, property.level + 1)) + '</p>' : '');
-    if (!previousGame && !isBotTurn(game) && game.phase === 'buy' && player(game).position === index) {
-      detail.innerHTML += button('Mua · ' + gold(data.price), 'buy', 'coins', true, !canBuy(game)) + button('Bỏ qua', 'pass', 'chevron-right');
-    } else if (!isBotTurn(game) && game.phase === 'takeover' && player(game).position === index) {
+    const festivalNote = game.festivalTile === index ? ' · Đang tổ chức Lễ hội (×2 phí)' : '';
+    const hasSetCombo = hasCombo(game, index);
+    const hasFest = game.festivalTile === index;
+    const totalMult = (hasSetCombo && !noUpgrade ? comboMultiplier : 1) * (hasFest ? 2 : 1);
+    const feeLabel = 'Phí ghé thăm: ' + gold(visitFee(game, index))
+      + (totalMult > 1 ? ' (đang nhân ×' + totalMult + ')' : '')
+      + (noUpgrade ? '' : hasSetCombo ? ' · Đủ nhóm màu ×' + comboMultiplier : ' · Đủ nhóm màu ×' + comboMultiplier + ' phí');
+    detail.innerHTML = '<p class="game-dialog__detail">' + data.description + '</p><p class="game-dialog__detail game-dialog__detail--set">' + set + festivalNote + '</p>' +
+      '<p class="game-dialog__detail">' + (property ? playerName(game, property.owner) + ' · ' + levelLabel(property.level) + protection : 'Chưa có chủ · Giá ' + gold(tilePrice(game, index))) + '</p>' +
+      '<p class="game-dialog__detail">' + feeLabel + '</p>' +
+      (noUpgrade ? '<p class="game-dialog__detail">Loại ô này không nâng cấp nhà.</p>' : property && nextCost !== undefined ? '<p class="game-dialog__detail">' + levelLabel(property.level + 1) + ' · Nâng cấp ' + gold(nextCost) + ' · Phí ghé thăm ' + gold(visitFee(game, index, property.level + 1)) + '</p>' : '');
+    if (!previousGame && canControl() && canHostFestival(game, index)) {
+      detail.innerHTML += button('Tổ chức lễ hội tại đây (×2 phí)', 'festival-' + index, 'sparkles', true);
+    } else if (!previousGame && canControl() && canFlyTo(game, index)) {
+      detail.innerHTML += button('Bay tới địa danh này', 'fly-' + index, 'compass', true);
+    } else if (!previousGame && canControl() && game.phase === 'buy' && player(game).position === index) {
+      const maxLvl = maxBuyLevel(game, index);
+      detail.innerHTML += Array.from({ length: maxLvl + 1 }, (_, lvl) =>
+        button((lvl === 0 ? 'Mua đất' : 'Cấp ' + lvl) + ' · ' + gold(buyPrice(game, index, lvl)), 'buy-' + lvl, lvl === 0 ? 'coins' : 'star', lvl === 0, !canBuy(game, lvl)),
+      ).join('') + button('Bỏ qua', 'pass', 'chevron-right');
+    } else if (canControl() && game.phase === 'takeover' && player(game).position === index) {
       const price = takeoverPrice(game);
       if (price !== undefined) detail.innerHTML += takeoverButton(price) + button('Bỏ qua', 'pass', 'chevron-right');
-    } else if (!previousGame && !isBotTurn(game) && canUpgrade(game, index)) {
+    } else if (!previousGame && canControl() && canUpgrade(game, index)) {
       detail.innerHTML += button('Nâng cấp · ' + gold(upgradePrice(game, index)!), 'upgrade-' + index, 'star', true);
     }
   } else {
     const description = document.createElement('p');
     description.className = 'game-dialog__detail';
-    description.textContent = tile.description;
+    description.textContent = tile.kind === 'start' ? 'Nhận ' + gold(goBonus(game)) + ' khi di chuyển qua hoặc dừng tại đây.'
+      : tile.kind === 'fee' ? 'Nộp ' + gold(scaledMoney(game, tile.amount)) + '.'
+      : tile.kind === 'jail' ? 'Ghé thăm miễn phí. Người bị tạm giữ có thể trả ' + gold(bailPrice(game)) + ' hoặc nghỉ một lượt.'
+      : tile.kind === 'festival' ? 'Nhận ' + gold(scaledMoney(game, tile.amount)) + ', 1 danh tiếng và nhân đôi phí tại một địa danh của bạn đến lượt tiếp theo.'
+      : tile.description;
     detail.replaceChildren(description);
   }
   drawIcons();
@@ -428,7 +724,7 @@ function showResult() {
 }
 function scheduleBot() {
   window.clearTimeout(timer);
-  if (!playing || busy || modalOpen() || !isBotTurn(game)) return;
+  if (!playing || busy || modalOpen() || rooms.hasSession || !isBotTurn(game)) return;
   timer = window.setTimeout(() => void command(botAction(game), true), settings.reduced ? 180 : 510);
 }
 
@@ -458,23 +754,32 @@ const diceSoundCues: Record<string, number[]> = {
 
 async function command(action: Action, fromBot = false) {
   if (!playing || busy || modalOpen() || isBotTurn(game) !== fromBot) return;
+  if (rooms.hasSession) {
+    if (canControl()) await rooms.act(action);
+    return;
+  }
   const previous = game;
   const activeDiceRank = previous.active === 0 ? (diceSkins.find(item => item.id === profile?.dice)?.rank ?? 0) : 0;
   const step = previousGame ? actPractice(game, action) : act(game, action, Math.random, activeDiceRank);
   if (!step) return;
   if (!previousGame) store(savedGameKey, step.game);
+  await applyTransition(step, action, fromBot);
+}
+
+async function applyTransition(step: Transition, action: Action, fromBot = false) {
+  const previous = game;
   if (step.path.length && three && !settings.flat && !settings.reduced && !lost) {
     busy = true;
     render();
-    const skinId = previous.active === 0 ? (profile?.dice ?? 'ivory') : 'ivory';
-    playSound(diceSoundCues[skinId] ?? diceSoundCues.ivory);
+    const skinId = !rooms.current && previous.active === 0 ? (profile?.dice ?? 'ivory') : 'ivory';
+    playSound(action.type === 'fly' ? [440, 659] : (diceSoundCues[skinId] ?? diceSoundCues.ivory));
     await three.animate(step);
     busy = false;
   }
   game = step.game;
   three?.setGame(game);
   const type = action.type;
-  if (type === 'roll') {
+  if (type === 'roll' || type === 'fly') {
     const before = player(previous);
     const after = game.players[previous.active];
     const delta = after.gold - before.gold;
@@ -482,10 +787,19 @@ async function command(action: Action, fromBot = false) {
     const fame = after.fame - before.fame;
     const signed = (value: number) => (value > 0 ? '+' : '−') + number.format(Math.abs(value));
     const summary = [delta && signed(delta) + ' vàng', debt && signed(debt) + ' nợ', fame && signed(fame) + ' danh tiếng', after.eliminated && 'Đã bị loại'].filter(Boolean);
-    rollOutcome = playerName(previous, previous.active) + ' tung ' + step.dice + ' → ' + tileName(board[after.position]) + (summary.length ? ' · ' + summary.join(' · ') : '');
+    rollOutcome = playerName(previous, previous.active) + (type === 'fly' ? ' bay' : ' tung ' + step.dice) + ' → ' + tileName(board[after.position]) + (summary.length ? ' · ' + summary.join(' · ') : '');
 
     const landingOwner = previous.properties[after.position]?.owner;
     const isOpponentRent = landingOwner !== undefined && landingOwner !== previous.active && !previous.players[landingOwner].eliminated;
+    if (isOpponentRent) {
+      const beforeOwner = previous.players[landingOwner];
+      const afterOwner = game.players[landingOwner];
+      const paid = afterOwner.gold - beforeOwner.gold + beforeOwner.debt - afterOwner.debt;
+      if (paid > 0) {
+        three?.moneyTransfer(after.position, beforeOwner.position, paid);
+        playSound([880, 1047, 1319, 1568]);
+      }
+    }
     if (after.eliminated && !before.eliminated) {
       three?.characterFX(previous.active, 'defeat');
       if (isOpponentRent) {
@@ -516,12 +830,12 @@ async function command(action: Action, fromBot = false) {
     diceBadge.classList.add('turn-panel__dice--pop');
   }
   if (type === 'roll' || type === 'buy' || type === 'takeover' || type === 'pass' || type === 'upgrade' || previousGame && !practiceAction(game)) {
-    if (!isBotTurn(game) && !modalOpen()) actionArea.querySelector<HTMLButtonElement>('.button:not(:disabled)')?.focus({ preventScroll: true });
+    if (canControl() && !modalOpen()) actionArea.querySelector<HTMLButtonElement>('.button:not(:disabled)')?.focus({ preventScroll: true });
   }
   if (game.phase === 'finished') {
     const champion = winner(game);
-    if (!previousGame && profile) {
-      window.dispatchEvent(new CustomEvent('heritage:match', { detail: { won: champion === 0 } }));
+    if (!previousGame && !rooms.current && profile) {
+      window.dispatchEvent(new CustomEvent('heritage:match', { detail: { won: champion === 0, wager: currentWager } }));
     }
     if (champion !== null) {
       three?.characterFX(champion, 'win');
@@ -540,12 +854,17 @@ async function command(action: Action, fromBot = false) {
   scheduleBot();
 }
 
-function restart(mode: Mode, opponent: Opponent, role: 0 | 1, count: PlayerCount = 2, tourRules = false) {
-  if (busy) return;
+function restart(mode: Mode, opponent: Opponent, role: 0 | 1, count: PlayerCount = 2, tourRules = false, budget: BudgetTier = 2, wager: WagerTier = 0, difficulty: BotDifficulty = 'normal', duration: MatchDuration = 30) {
+  if (busy || rooms.hasSession) return;
+  autoOpenedKey = '';
   restoredResult = false;
   rollOutcome = '';
+  currentWager = previousGame ? 0 : wager;
+  if (currentWager > 0 && profile) {
+    window.dispatchEvent(new CustomEvent('heritage:wager', { detail: { amount: currentWager } }));
+  }
   three?.clearCharacterFX();
-  game = newGame(mode, opponent, role, count, tourRules);
+  game = newGame(mode, opponent, role, count, tourRules, budget, difficulty, duration);
   if (!previousGame) store(savedGameKey, game);
   three?.camera('reset');
   three?.setGame(game);
@@ -574,7 +893,7 @@ async function loadScene() {
   try {
     const scene = await import('./scene.ts');
     three = scene.createScene(canvas, markers, showTile);
-    three.setEquipment(profile);
+    three.setEquipment(rooms.current?.game ? null : profile);
     three.setGame(game);
     three.setQuality(settings.quality);
     three.setReduced(settings.reduced);
@@ -591,6 +910,11 @@ newGameButton.addEventListener('click', () => {
   if (busy) return;
   opponentOptions.value = game.opponent === 'bot' ? 'bot' : String(game.players.length);
   byId<HTMLSelectElement>('mode-options').value = game.mode;
+  byId<HTMLSelectElement>('budget-options').value = String(game.budget);
+  byId<HTMLSelectElement>('duration-options').value = String(game.duration ?? 30);
+  byId<HTMLSelectElement>('wager-options').value = String(currentWager);
+  byId<HTMLSelectElement>('difficulty-options').value = game.botDifficulty ?? 'normal';
+  syncDifficultyVisibility();
   characterOptions.value = String(game.playerCharacter);
   byId<HTMLInputElement>('tour-options').checked = game.tourRules === true;
   byId('replace-save').hidden = game.phase === 'finished' || game.round === 1 && game.active === 0 && game.phase === 'roll';
@@ -605,31 +929,57 @@ landmarkFilter.addEventListener('change', renderLandmarks);
 landmarkList.addEventListener('click', event => {
   const target = (event.target as Element).closest<HTMLButtonElement>('.landmark-list__tile');
   if (!target) return;
+  const tileIndex = Number(target.dataset.tile);
   landmarkDialog.close();
-  showTile(Number(target.dataset.tile), true);
+  if (!previousGame && canControl() && canHostFestival(game, tileIndex)) {
+    void command({ type: 'festival', tile: tileIndex });
+    return;
+  }
+  if (!previousGame && canControl() && canFlyTo(game, tileIndex)) {
+    void command({ type: 'fly', tile: tileIndex });
+    return;
+  }
+  showTile(tileIndex, true);
 });
 backToLandmarks.addEventListener('click', () => {
   details.close();
   showLandmarks(landmarkFilter.value, tileShown);
 });
 startPractice.addEventListener('click', () => {
-  if (busy || previousGame) return;
+  if (busy || previousGame || rooms.hasSession) return;
   guideDialog.close();
   previousGame = game;
   restart('quick', 'bot', 0);
 });
 byId('settings').addEventListener('click', () => open(settingsDialog));
-byId('replay').addEventListener('click', () => { result.close(); restart(game.mode, game.opponent, game.playerCharacter, game.players.length as PlayerCount, game.tourRules); });
+byId('replay').addEventListener('click', () => {
+  restoredResult = false;
+  result.close();
+  if (rooms.current) rooms.show();
+  else restart(game.mode, game.opponent, game.playerCharacter, game.players.length as PlayerCount, game.tourRules, game.budget, currentWager, game.botDifficulty ?? 'normal', game.duration ?? 30);
+});
 setupForm.addEventListener('submit', event => {
   event.preventDefault();
   const form = new FormData(setupForm);
   const mode = form.get('mode');
+  const rawBudget = Number(form.get('budget'));
+  const budget = budgetTiers.find(tier => tier === rawBudget) ?? 2;
+  const rawDuration = Number(form.get('duration'));
+  const duration: MatchDuration = durationTiers.find(tier => tier === rawDuration) ?? 30;
+  const rawWager = Number(form.get('wager'));
+  const wager = wagerTiers.find(tier => tier === rawWager) ?? 0;
+  if (wager > 0 && (!profile || profile.coins < wager)) {
+    window.alert(profile ? 'Bạn không đủ xu để cược ' + wager + ' xu.' : 'Bạn cần đăng nhập để chơi chế độ cược coin.');
+    return;
+  }
+  const rawDifficulty = String(form.get('difficulty') ?? 'normal');
+  const difficulty: BotDifficulty = rawDifficulty === 'easy' || rawDifficulty === 'hard' ? rawDifficulty : 'normal';
   const choice = form.get('opponent');
   const count = playerCounts.find(size => String(size) === choice);
   if (typeof mode !== 'string' || !Object.hasOwn(modes, mode) || (choice !== 'bot' && count === undefined)) return;
   activateSound();
   setup.close();
-  restart(mode as Mode, choice === 'bot' ? 'bot' : 'local', form.get('character') === '1' ? 1 : 0, count, form.has('tour'));
+  restart(mode as Mode, choice === 'bot' ? 'bot' : 'local', form.get('character') === '1' ? 1 : 0, count, form.has('tour'), budget, wager, difficulty, duration);
 });
 document.querySelectorAll<HTMLDialogElement>('.game-dialog').forEach(dialog => {
   dialog.querySelector('.button[data-close]')?.addEventListener('click', () => dialog.close());
@@ -645,7 +995,10 @@ function handleAction(event: Event) {
   const target = (event.target as Element).closest<HTMLButtonElement>('.button[data-action]');
   if (!target || target.disabled || busy) return;
   const name = target.dataset.action!;
-  if (name === 'upgrade-list') { showLandmarks('mine'); return; }
+  if (name === 'open-room') { rooms.show(); return; }
+  if (name === 'upgrade-list' || name === 'festival-list') { showLandmarks('mine'); return; }
+  if (name === 'airport-list') { showLandmarks('all'); return; }
+  if (name === 'open-build') { openBuildPopup(player(game).position); return; }
   activateSound();
   if (name === 'exit-practice' && previousGame) {
     game = previousGame;
@@ -658,15 +1011,52 @@ function handleAction(event: Event) {
     return;
   }
   if (name === 'result') { showResult(); return; }
-  const action: Action = name.startsWith('upgrade-') ? { type: 'upgrade', tile: Number(name.slice(8)) } : { type: name as 'roll' | 'buy' | 'takeover' | 'pass' | 'end' };
+  const action: Action = name.startsWith('upgrade-')
+    ? { type: 'upgrade', tile: Number(name.slice(8)) }
+    : name.startsWith('buy-')
+    ? { type: 'buy', level: Number(name.slice(4)) }
+    : name.startsWith('festival-')
+    ? { type: 'festival', tile: Number(name.slice(9)) }
+    : name.startsWith('fly-')
+    ? { type: 'fly', tile: Number(name.slice(4)) }
+    : { type: name as 'roll' | 'buy' | 'takeover' | 'pass' | 'end' | 'wait-jail' };
+  if (buildDialog.open) buildDialog.close();
   if (details.open) {
-    if (action.type === 'upgrade' && action.tile !== tileShown) return;
+    if ((action.type === 'upgrade' || action.type === 'festival' || action.type === 'fly') && action.tile !== tileShown) return;
     details.close();
   }
   void command(action);
 }
 actionArea.addEventListener('click', handleAction);
 byId('tile-detail').addEventListener('click', handleAction);
+buildGrid.addEventListener('change', event => {
+  const input = (event.target as Element).closest<HTMLInputElement>('.build-card__check');
+  const card = input?.closest<HTMLElement>('[data-level]');
+  if (!input || !card || !buildState) return;
+  const lvl = Number(card.dataset.level);
+  if (buildState.isBuy) {
+    if (input.checked) buildState.selectedLevel = Math.min(buildState.maxAffordable, lvl);
+    else buildState.selectedLevel = lvl - 1;
+  } else {
+    buildState.selectedLevel = input.checked ? buildState.upgradeLevel : -1;
+  }
+  syncBuildCards();
+});
+buildConfirm.addEventListener('click', () => {
+  if (!buildState || buildConfirm.disabled || busy) return;
+  const { index, isBuy, selectedLevel } = buildState;
+  if (selectedLevel < 0) return;
+  buildDialog.close();
+  if (isBuy) void command({ type: 'buy', level: selectedLevel });
+  else void command({ type: 'upgrade', tile: index });
+});
+buildPass.addEventListener('click', event => {
+  if (!buildState?.isBuy) {
+    buildDialog.close();
+    return;
+  }
+  handleAction(event);
+});
 byId('camera-controls').addEventListener('click', event => {
   const target = (event.target as Element).closest<HTMLButtonElement>('.camera-controls__button');
   if (target) three?.camera(target.dataset.camera!);
@@ -708,20 +1098,106 @@ canvas.addEventListener('webglcontextrestored', () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) three?.finish(); });
 window.addEventListener('pagehide', event => { if (!event.persisted) three?.dispose(); });
 
+const rooms = mountRooms(async (room, previous) => {
+  if (room) clockOffset = room.serverTime - Date.now();
+  if (room && !previous) offlineGame = game;
+  if (!room && offlineGame) {
+    game = offlineGame;
+    offlineGame = null;
+    rollOutcome = '';
+    restoredResult = false;
+    autoOpenedKey = '';
+    three?.setEquipment(profile);
+    three?.setGame(game);
+  } else if (room?.game && room.revision !== previous?.revision) {
+    const before = previous?.game;
+    if (buildDialog.open) buildDialog.close();
+    if (details.open) details.close();
+    if (landmarkDialog.open) landmarkDialog.close();
+    if (result.open && room.game.phase !== 'finished') { restoredResult = false; result.close(); }
+    if (before && room.revision === previous.revision + 1 && room.move) {
+      await applyTransition({ game: room.game, path: room.move.path, dice: room.move.dice }, room.move.action);
+    } else {
+      game = room.game;
+      autoOpenedKey = '';
+      rollOutcome = '';
+      restoredResult = game.phase === 'finished' && before?.phase !== 'finished';
+      if (!before || before.phase === 'finished' && game.phase !== 'finished') three?.clearCharacterFX();
+      three?.setEquipment(null);
+      three?.setGame(game);
+      if (playing && restoredResult) { showResult(); if (result.open) restoredResult = false; }
+    }
+  }
+  render();
+  updateMatchTimer();
+  scheduleBot();
+});
+byId('room-open').addEventListener('click', rooms.show);
 render();
+let openSetupMode: 'normal' | 'wager' | null = null;
+byId('portal-normal').addEventListener('click', () => { openSetupMode = 'normal'; });
+byId('portal-wager').addEventListener('click', () => { openSetupMode = 'wager'; });
+function updateMatchTimer() {
+  const timerEl = byId('match-timer');
+  const sepEl = byId('timer-sep');
+  const room = rooms.current;
+  if (!playing || previousGame || !game.endsAt || rooms.hasSession && !room?.game) {
+    timerEl.hidden = true;
+    sepEl.hidden = true;
+    return;
+  }
+  const now = Date.now() + (room ? clockOffset : 0);
+  const remainSec = Math.max(0, Math.ceil((game.endsAt - now) / 1000));
+  const mins = Math.floor(remainSec / 60);
+  const secs = remainSec % 60;
+  timerEl.hidden = false;
+  sepEl.hidden = false;
+  const turn = room?.turnEndsAt ? ' · Lượt ' + Math.max(0, Math.ceil((room.turnEndsAt - now) / 1000)) + 's' : '';
+  timerEl.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0') + turn;
+  timerEl.classList.toggle('site-header__timer--low', remainSec <= 120);
+  if (!room && remainSec === 0 && game.phase !== 'finished' && !busy) {
+    if (buildDialog.open) buildDialog.close();
+    game = finishByTimeout(game);
+    store(savedGameKey, game);
+    render();
+    showResult();
+  }
+}
+window.setInterval(updateMatchTimer, 1000);
+updateMatchTimer();
 mountPortal(page => {
   playing = page;
   byId('game-layout').hidden = byId('site-header').hidden = !playing;
   if (playing) {
     void loadScene();
-    if (restoredResult) { showResult(); restoredResult = false; }
+    if (location.hash.startsWith('#play?')) {
+      openSetupMode = null;
+      rooms.show();
+    } else if (rooms.hasSession) {
+      openSetupMode = null;
+      rooms.resume();
+    } else if (openSetupMode) {
+      const wantWager = openSetupMode === 'wager';
+      openSetupMode = null;
+      opponentOptions.value = game.opponent === 'bot' ? 'bot' : String(game.players.length);
+      byId<HTMLSelectElement>('mode-options').value = game.mode;
+      byId<HTMLSelectElement>('budget-options').value = String(game.budget);
+      byId<HTMLSelectElement>('duration-options').value = String(game.duration ?? 30);
+      byId<HTMLSelectElement>('difficulty-options').value = game.botDifficulty ?? 'normal';
+      byId<HTMLSelectElement>('wager-options').value = wantWager ? String(currentWager > 0 ? currentWager : 50) : '0';
+      syncDifficultyVisibility();
+      byId('replace-save').hidden = game.phase === 'finished' || game.round === 1 && game.active === 0 && game.phase === 'roll';
+      showSkill();
+      open(setup);
+    } else if (restoredResult) { showResult(); restoredResult = false; }
   } else {
     three?.setVisible(false);
     document.querySelector<HTMLDialogElement>('.game-dialog[open]')?.close();
   }
+  render();
   scheduleBot();
 }, account => {
   profile = account;
-  three?.setEquipment(profile);
+  three?.setEquipment(rooms.current?.game ? null : profile);
   render();
 });

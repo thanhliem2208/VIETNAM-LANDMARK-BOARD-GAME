@@ -20,10 +20,13 @@
         <span class="site-header__round" id="round"></span>
         <span class="site-header__sep" aria-hidden="true">·</span>
         <span class="site-header__mode" id="mode-label"></span>
+        <span class="site-header__sep" id="timer-sep" aria-hidden="true">·</span>
+        <span class="site-header__timer" id="match-timer"></span>
       </div>
       <nav class="site-header__tools" aria-label="Công cụ ván chơi">
         <a class="button button--icon" id="game-home" href="#home" aria-label="Trang chủ"><i class="icon" data-lucide="compass" aria-hidden="true"></i></a>
         <button class="button button--header" id="new-game" type="button" aria-label="Ván mới"><i class="icon" data-lucide="plus" aria-hidden="true"></i><span class="button__label">Ván mới</span></button>
+        <button class="button button--icon" id="room-open" type="button" aria-label="Phòng LAN / Online" title="Phòng LAN / Online"><i class="icon" data-lucide="users" aria-hidden="true"></i></button>
         <button class="button button--icon" id="goals-btn" type="button" aria-label="Mục tiêu" title="Mục tiêu"><i class="icon" data-lucide="mountain" aria-hidden="true"></i></button>
         <button class="button button--icon" id="log-btn" type="button" aria-label="Nhật ký" title="Nhật ký"><i class="icon" data-lucide="scroll-text" aria-hidden="true"></i></button>
         <button class="button button--icon" id="landmarks" type="button" aria-label="Sổ địa danh" title="Sổ địa danh"><i class="icon" data-lucide="map" aria-hidden="true"></i></button>
@@ -45,10 +48,12 @@
           <h1 class="portal-hero__title" id="portal-title">Hành Trình<br class="portal-hero__break"> Di Sản</h1>
           <p class="portal-hero__text">Tung xúc xắc, khám phá 15 danh lam và xây dựng bộ sưu tập địa danh trên khắp Việt Nam.</p>
           <div class="portal-hero__actions">
-            <a class="button button--primary" href="#play"><i class="icon" data-lucide="play" aria-hidden="true"></i> Vào bàn chơi</a>
+            <a class="button button--primary" id="portal-normal" href="#play"><i class="icon" data-lucide="play" aria-hidden="true"></i> Chơi thường</a>
+            <a class="button" id="portal-room" href="#play?room"><i class="icon" data-lucide="users" aria-hidden="true"></i> LAN / Online</a>
+            <a class="button" id="portal-wager" href="#play"><i class="icon" data-lucide="coins" aria-hidden="true"></i> Cược coin</a>
             <a class="button" href="#equipment"><i class="icon" data-lucide="dice-5" aria-hidden="true"></i> Xem trang bị</a>
           </div>
-          <p class="portal-hero__modes">Solo với máy hoặc 2–4 người cùng thiết bị</p>
+          <p class="portal-hero__modes">Chơi với máy, cùng thiết bị hoặc qua LAN / Online</p>
         </div>
         <div class="portal-hero__art" aria-hidden="true">
           <span class="portal-hero__orbit"></span>
@@ -60,6 +65,7 @@
           <h1 class="portal__title" id="auth-title">Đăng nhập</h1>
           <p class="portal-auth__intro" id="auth-intro"></p>
           <form class="portal-auth__form" id="auth-form">
+            <label class="portal-auth__field" id="auth-display-field" hidden>Tên hiển thị<input class="portal-auth__input" id="auth-display" name="displayName" maxlength="32" placeholder="Ví dụ: Minh Anh" autocomplete="nickname"></label>
             <label class="portal-auth__field">Tên tài khoản<input class="portal-auth__input" id="auth-name" name="name" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" title="Từ 3 đến 24 chữ không dấu, số hoặc dấu gạch dưới" autocomplete="username"></label>
             <label class="portal-auth__field">Mật khẩu<input class="portal-auth__input" id="auth-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></label>
             <button class="button button--primary" id="auth-submit" type="submit">Đăng nhập</button>
@@ -98,6 +104,13 @@
             <span class="wardrobe__sets-count" id="sets-count"></span>
           </div>
           <div class="wardrobe__sets-grid" id="collection-sets"></div>
+        </section>
+        <section class="wardrobe__sets" aria-labelledby="achievements-title">
+          <div class="wardrobe__sets-header">
+            <h2 class="wardrobe__sets-title" id="achievements-title">Nhiệm vụ thành tựu</h2>
+            <span class="wardrobe__sets-count" id="achievements-count"></span>
+          </div>
+          <div class="wardrobe__sets-grid" id="achievement-list"></div>
         </section>
         <div class="wardrobe__items" id="wardrobe-items"></div>
       </section>
@@ -139,6 +152,7 @@
         </div>
         <p class="board-toast" id="roll-outcome" role="status" aria-live="polite"></p>
         <div class="player-corners" id="players" aria-label="Người chơi"></div>
+        <aside class="wallet-3d" id="player-wallet" aria-label="Ví tiền của bạn"></aside>
         <section class="action-dock" aria-label="Hành động lượt chơi">
           <div class="action-dock__info" aria-live="polite" aria-atomic="true">
             <div class="action-dock__status-row">
@@ -150,6 +164,7 @@
           <div class="action-dock__actions" id="turn-actions"></div>
         </section>
         <div class="camera-controls" id="camera-controls" aria-label="Góc nhìn bàn cờ">
+          <button class="button button--icon camera-controls__button" type="button" data-camera="angle" title="Đổi góc nhìn xéo / trên xuống" aria-label="Đổi góc nhìn"><i class="icon" data-lucide="compass" aria-hidden="true"></i></button>
           <button class="button button--icon camera-controls__button" type="button" data-camera="in" title="Phóng to" aria-label="Phóng to"><i class="icon" data-lucide="plus" aria-hidden="true"></i></button>
           <button class="button button--icon camera-controls__button" type="button" data-camera="out" title="Thu nhỏ" aria-label="Thu nhỏ"><i class="icon" data-lucide="minus" aria-hidden="true"></i></button>
           <button class="button button--icon camera-controls__button" type="button" data-camera="reset" title="Đặt lại góc nhìn" aria-label="Đặt lại góc nhìn"><i class="icon" data-lucide="scan" aria-hidden="true"></i></button>
@@ -191,13 +206,45 @@
       <form class="game-dialog__form" id="setup-form">
         <div class="game-dialog__header"><h2 class="game-dialog__title" id="setup-title">Ván mới</h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
         <label class="game-dialog__field">Người chơi<select class="game-dialog__select" name="opponent" id="opponent-options"><option class="game-dialog__option" value="bot">Chơi với máy</option></select></label>
+        <label class="game-dialog__field" id="difficulty-field">Độ khó của máy<select class="game-dialog__select" name="difficulty" id="difficulty-options"></select></label>
         <label class="game-dialog__field">Luật kết thúc<select class="game-dialog__select" name="mode" id="mode-options"></select></label>
+        <label class="game-dialog__field">Tiền trợ cấp ban đầu<select class="game-dialog__select" name="budget" id="budget-options"></select></label>
+        <label class="game-dialog__field">Thời gian trận đấu<select class="game-dialog__select" name="duration" id="duration-options"></select></label>
+        <label class="game-dialog__field">Chế độ cược coin<select class="game-dialog__select" name="wager" id="wager-options"></select></label>
         <label class="game-dialog__field">Nhân vật của Người chơi 1<select class="game-dialog__select" name="character" id="character-options"></select></label>
         <p class="game-dialog__detail" id="character-skill"></p>
         <label class="game-dialog__check"><input class="game-dialog__checkbox" type="checkbox" name="tour" id="tour-options" checked> Luật Tour · Mua lại và thắng sớm</label>
         <p class="game-dialog__detail" id="replace-save">Bắt đầu ván mới sẽ thay thế ván lưu hiện tại.</p>
         <button class="button button--primary" type="submit"><i class="icon" data-lucide="play" aria-hidden="true"></i> Bắt đầu</button>
       </form>
+    </dialog>
+    <dialog class="game-dialog room-dialog" id="room-dialog" aria-labelledby="room-title">
+      <div class="game-dialog__header"><h2 class="game-dialog__title" id="room-title">Phòng LAN / Online</h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
+      <div class="room-dialog__body" id="room-entry">
+        <form class="room-dialog__form" id="room-join">
+          <label class="game-dialog__field">Mã phòng<input class="game-dialog__select room-dialog__code" id="room-code" required minlength="8" maxlength="8" pattern="[0-9A-Fa-f]{8}" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+          <button class="button button--primary" type="submit">Vào phòng</button>
+        </form>
+        <form class="room-dialog__form" id="room-create">
+          <label class="game-dialog__field">Số người<select class="game-dialog__select" name="capacity" id="room-capacity"></select></label>
+          <label class="game-dialog__field">Chế độ<select class="game-dialog__select" name="mode" id="room-mode"></select></label>
+          <label class="game-dialog__field">Vốn ban đầu<select class="game-dialog__select" name="budget" id="room-budget"></select></label>
+          <label class="game-dialog__field">Thời lượng<select class="game-dialog__select" name="duration" id="room-duration"></select></label>
+          <label class="game-dialog__check"><input class="game-dialog__checkbox" type="checkbox" name="tour" checked> Luật Tour</label>
+          <button class="button" type="submit">Tạo phòng</button>
+        </form>
+      </div>
+      <div class="room-dialog__body" id="room-lobby" hidden>
+        <p class="game-dialog__detail" id="room-label"></p>
+        <label class="game-dialog__field">Link mời<input class="game-dialog__select" id="room-invite" readonly></label>
+        <ul class="room-dialog__seats" id="room-seats"></ul>
+        <div class="room-dialog__actions">
+          <button class="button" id="room-copy" type="button"><i class="icon" data-lucide="copy" aria-hidden="true"></i> Sao chép link</button>
+          <button class="button button--primary" id="room-start" type="button">Bắt đầu</button>
+          <button class="button" id="room-leave" type="button">Rời phòng</button>
+        </div>
+      </div>
+      <p class="game-dialog__detail" id="room-status" role="status"></p>
     </dialog>
     <dialog class="game-dialog" id="settings-dialog" aria-labelledby="settings-title">
       <div class="game-dialog__header"><h2 class="game-dialog__title" id="settings-title">Cài đặt</h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>
@@ -230,6 +277,21 @@
       </select></label>
       <p class="landmark-list__progress" id="landmark-progress"></p>
       <div class="game-dialog__content landmark-list" id="landmark-list"></div>
+    </dialog>
+    <dialog class="game-dialog build-dialog" id="build-dialog" aria-labelledby="build-title">
+      <div class="game-dialog__header">
+        <div>
+          <h2 class="game-dialog__title" id="build-title"></h2>
+          <p class="build-dialog__sub" id="build-sub"></p>
+        </div>
+        <button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button>
+      </div>
+      <div class="build-grid" id="build-grid"></div>
+      <div class="build-dialog__footer">
+        <span class="build-dialog__total" id="build-total"></span>
+        <button class="button button--primary" type="button" id="build-confirm">Xác nhận</button>
+        <button class="button" type="button" id="build-pass" data-action="pass">Bỏ qua</button>
+      </div>
     </dialog>
     <dialog class="game-dialog" id="tile-dialog" aria-labelledby="tile-title">
       <div class="game-dialog__header"><h2 class="game-dialog__title" id="tile-title"></h2><button class="button button--icon" type="button" data-close aria-label="Đóng" title="Đóng"><i class="icon" data-lucide="x" aria-hidden="true"></i></button></div>

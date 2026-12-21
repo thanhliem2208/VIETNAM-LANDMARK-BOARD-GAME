@@ -4,16 +4,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import type { Plugin } from 'vite';
-import { dailyCoins, equipment, purchaseRequirement, starterItems, welcomeCoins } from '../src/equipment.ts';
+import { achievements, achievementProgress, dailyCoins, equipment, purchaseRequirement, starterItems, wagerTiers, welcomeCoins } from '../src/equipment.ts';
 import type { Profile } from '../src/equipment.ts';
 
 const derive = promisify(scrypt);
 const cookie = 'heritage_session';
 const sessionAge = 60 * 60 * 24 * 14;
 const day = () => new Date().toISOString().slice(0, 10);
-type Account = Omit<Profile, 'daily' | 'owned'> & { id: number; password: string; salt: string; claimed: string };
+type Account = Omit<Profile, 'daily' | 'owned' | 'claimedAchievements'> & { id: number; display_name: string; password: string; salt: string; claimed: string };
 
-export function accounts(directory = '.game-data'): Plugin {
+export function createAccountMiddleware(directory = '.game-data') {
   let db: DatabaseSync;
   const attempts = new Map<string, { count: number; expires: number }>();
   const middleware = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
@@ -32,20 +32,24 @@ export function accounts(directory = '.game-data'): Plugin {
         db.exec(`
           PRAGMA foreign_keys = ON;
           PRAGMA busy_timeout = 3000;
-          CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, salt TEXT NOT NULL, password TEXT NOT NULL, coins INTEGER NOT NULL, avatar TEXT NOT NULL DEFAULT 'scout', dice TEXT NOT NULL DEFAULT 'ivory', pet TEXT NOT NULL DEFAULT 'pet_pup', wins INTEGER NOT NULL DEFAULT 0, matches INTEGER NOT NULL DEFAULT 0, claimed TEXT NOT NULL DEFAULT '');
+          CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL DEFAULT '', salt TEXT NOT NULL, password TEXT NOT NULL, coins INTEGER NOT NULL, avatar TEXT NOT NULL DEFAULT 'scout', dice TEXT NOT NULL DEFAULT 'ivory', pet TEXT NOT NULL DEFAULT 'pet_pup', wins INTEGER NOT NULL DEFAULT 0, matches INTEGER NOT NULL DEFAULT 0, claimed TEXT NOT NULL DEFAULT '');
           CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS items (user INTEGER NOT NULL REFERENCES accounts(id), item TEXT NOT NULL, PRIMARY KEY(user, item));
+          CREATE TABLE IF NOT EXISTS achievements (user INTEGER NOT NULL REFERENCES accounts(id), id TEXT NOT NULL, PRIMARY KEY(user, id));
         `);
         try { db.exec("ALTER TABLE accounts ADD COLUMN pet TEXT NOT NULL DEFAULT 'pet_pup'"); } catch {}
         try { db.exec("ALTER TABLE accounts ADD COLUMN wins INTEGER NOT NULL DEFAULT 0"); } catch {}
         try { db.exec("ALTER TABLE accounts ADD COLUMN matches INTEGER NOT NULL DEFAULT 0"); } catch {}
+        try { db.exec("ALTER TABLE accounts ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"); } catch {}
       }
       const now = Math.floor(Date.now() / 1000);
       const token = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(cookie + '='))?.slice(cookie.length + 1) ?? '';
       const account = db.prepare('SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.user WHERE s.token = ? AND s.expires > ?').get(token, now) as Account | undefined;
       const profile = (id: number): Profile => {
-        const current = db.prepare('SELECT name, coins, avatar, dice, pet, wins, matches, claimed FROM accounts WHERE id = ?').get(id) as Pick<Account, 'name' | 'coins' | 'avatar' | 'dice' | 'pet' | 'wins' | 'matches' | 'claimed'>;
-        return { name: current.name, coins: current.coins, daily: current.claimed !== day(), avatar: current.avatar, dice: current.dice, pet: current.pet, wins: current.wins, matches: current.matches, owned: [...starterItems, ...db.prepare('SELECT item FROM items WHERE user = ?').all(id).map(row => String(row.item))] };
+        const current = db.prepare('SELECT name, display_name, coins, avatar, dice, pet, wins, matches, claimed FROM accounts WHERE id = ?').get(id) as Pick<Account, 'name' | 'display_name' | 'coins' | 'avatar' | 'dice' | 'pet' | 'wins' | 'matches' | 'claimed'>;
+        const owned = [...starterItems, ...db.prepare('SELECT item FROM items WHERE user = ?').all(id).map(row => String(row.item))];
+        const claimedAchievements = db.prepare('SELECT id FROM achievements WHERE user = ?').all(id).map(row => String(row.id));
+        return { name: current.name, displayName: current.display_name || current.name, coins: current.coins, daily: current.claimed !== day(), avatar: current.avatar, dice: current.dice, pet: current.pet, wins: current.wins, matches: current.matches, owned, claimedAchievements };
       };
       if (req.method === 'GET' && route === 'profile') return send(200, account ? profile(account.id) : null);
       if (req.method !== 'POST' || req.headers['content-type']?.split(';')[0] !== 'application/json' ||
@@ -71,9 +75,10 @@ export function accounts(directory = '.game-data'): Plugin {
         let user = db.prepare('SELECT * FROM accounts WHERE name = ?').get(name) as Account | undefined;
         if (route === 'register') {
           if (user) return fail(409, 'Tên tài khoản đã được dùng.');
+          const displayName = (typeof data.displayName === 'string' ? data.displayName.trim() : '').slice(0, 32) || name;
           const salt = randomBytes(16).toString('hex');
           const hash = (await derive(password, salt, 64) as Buffer).toString('hex');
-          const result = db.prepare('INSERT OR IGNORE INTO accounts (name, salt, password, coins) VALUES (?, ?, ?, ?)').run(name, salt, hash, welcomeCoins);
+          const result = db.prepare('INSERT OR IGNORE INTO accounts (name, display_name, salt, password, coins) VALUES (?, ?, ?, ?, ?)').run(name, displayName, salt, hash, welcomeCoins);
           if (!result.changes) return fail(409, 'Tên tài khoản đã được dùng.');
           user = { id: Number(result.lastInsertRowid) } as Account;
         } else {
@@ -97,9 +102,36 @@ export function accounts(directory = '.game-data'): Plugin {
         db.prepare('UPDATE accounts SET claimed = ?, coins = coins + ? WHERE id = ? AND claimed <> ?').run(today, dailyCoins, account.id, today);
         return send(200, profile(account.id));
       }
+      if (route === 'claim') {
+        const id = typeof data.id === 'string' ? data.id : '';
+        const item = achievements.find(entry => entry.id === id);
+        if (!item) return fail(404, 'Nhiệm vụ không tồn tại.');
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const already = db.prepare('SELECT 1 FROM achievements WHERE user = ? AND id = ?').get(account.id, item.id);
+          if (already) return fail(409, 'Bạn đã nhận thưởng nhiệm vụ này rồi.');
+          const currentProfile = profile(account.id);
+          const progress = achievementProgress(item, { wins: currentProfile.wins, matches: currentProfile.matches, owned: currentProfile.owned.length });
+          if (!progress.done) return fail(403, 'Bạn chưa hoàn thành nhiệm vụ này.');
+          db.prepare('INSERT INTO achievements VALUES (?, ?)').run(account.id, item.id);
+          db.prepare('UPDATE accounts SET coins = coins + ? WHERE id = ?').run(item.reward, account.id);
+          db.exec('COMMIT');
+        } finally {
+          if (db.isTransaction) db.exec('ROLLBACK');
+        }
+        return send(200, profile(account.id));
+      }
+      if (route === 'wager') {
+        const amount = Number(data.amount);
+        if (!wagerTiers.some(tier => tier === amount) || amount <= 0) return fail(400, 'Mức cược không hợp lệ.');
+        const changed = db.prepare('UPDATE accounts SET coins = coins - ? WHERE id = ? AND coins >= ?').run(amount, account.id, amount);
+        if (!changed.changes) return fail(409, 'Không đủ xu để đặt cược.');
+        return send(200, profile(account.id));
+      }
       if (route === 'match') {
         const won = data.won === true;
-        const reward = won ? 120 : 40;
+        const wager = typeof data.wager === 'number' && wagerTiers.some(tier => tier === data.wager) ? data.wager : 0;
+        const reward = wager > 0 ? (won ? wager * 2 : 0) : (won ? 40 : 10);
         db.prepare('UPDATE accounts SET matches = matches + 1, wins = wins + ?, coins = coins + ? WHERE id = ?').run(won ? 1 : 0, reward, account.id);
         return send(200, profile(account.id));
       }
@@ -137,15 +169,20 @@ export function accounts(directory = '.game-data'): Plugin {
       if (!res.headersSent) fail(500, 'Không thể lưu tài khoản lúc này.');
     }
   };
+  return { middleware, close: () => db?.close() };
+}
+
+export function accounts(directory = '.game-data'): Plugin {
+  const { middleware, close } = createAccountMiddleware(directory);
   return {
     name: 'heritage-accounts',
     configureServer(server) {
       server.middlewares.use((req, res, next) => void middleware(req, res, next));
-      server.httpServer?.once('close', () => db?.close());
+      server.httpServer?.once('close', close);
     },
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => void middleware(req, res, next));
-      server.httpServer.once('close', () => db?.close());
+      server.httpServer.once('close', close);
     },
   };
 }

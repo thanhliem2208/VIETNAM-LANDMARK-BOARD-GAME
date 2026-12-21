@@ -234,9 +234,27 @@ export type Avatar = typeof avatars[number];
 export type DiceSkin = typeof diceSkins[number];
 export type Pet = typeof pets[number];
 export type CollectionSet = typeof collectionSets[number];
-export type Profile = { name: string; coins: number; daily: boolean; owned: string[]; avatar: string; dice: string; pet: string; wins: number; matches: number };
-export const welcomeCoins = 900;
-export const dailyCoins = 250;
+export type Profile = { name: string; displayName?: string; coins: number; daily: boolean; owned: string[]; avatar: string; dice: string; pet: string; wins: number; matches: number; claimedAchievements: string[] };
+export const welcomeCoins = 300;
+export const dailyCoins = 10;
+export const wagerTiers = [0, 50, 100, 200] as const;
+export type WagerTier = typeof wagerTiers[number];
+
+export const achievements = [
+  { id: 'first_match', name: 'Khởi hành đầu tiên', desc: 'Hoàn thành 1 trận đấu', reward: 20, target: 1, stat: 'matches' },
+  { id: 'first_win', name: 'Chiến thắng đầu tay', desc: 'Chiến thắng 1 trận đấu', reward: 40, stat: 'wins', target: 1 },
+  { id: 'matches_5', name: 'Lữ khách bền bỉ', desc: 'Hoàn thành 5 trận đấu', reward: 60, stat: 'matches', target: 5 },
+  { id: 'win_3', name: 'Nhà vô địch trẻ', desc: 'Chiến thắng 3 trận đấu', reward: 100, stat: 'wins', target: 3 },
+  { id: 'collector_8', name: 'Nhà sưu tầm', desc: 'Sở hữu 8 trang bị', reward: 80, stat: 'owned', target: 8 },
+  { id: 'win_10', name: 'Vua Di Sản', desc: 'Chiến thắng 10 trận đấu', reward: 250, stat: 'wins', target: 10 },
+] as const;
+export type Achievement = typeof achievements[number];
+
+export function achievementProgress(item: Achievement, stats: { wins: number; matches: number; owned: number }) {
+  const value = item.stat === 'wins' ? stats.wins : item.stat === 'matches' ? stats.matches : stats.owned;
+  return { current: Math.min(item.target, value), done: value >= item.target };
+}
+
 export const starterItems = [...avatars, ...diceSkins, ...pets].filter(item => !item.price).map(item => item.id);
 
 export type RequirementCheck = { met: boolean; text: string };

@@ -526,16 +526,34 @@ export function createBoardArt() {
       for (const lx of [-0.46, 0.46]) {
         add(parent, geo.sphere, '#ffcf5c', lx, 0.82, 0.12, 0.075, 0.095, 0.075, 'glow', false, 1.1);
       }
-    } else if (kind === 'card') {
-      add(parent, geo.cyl, '#42365c', 0, 0.12, 0, 0.78, 0.18, 0.78, 'stone');
-      add(parent, geo.thinTorus, '#ebc46c', 0, 0.22, 0, 0.68, 0.68, 0.24, 'metal').rotation.x = Math.PI / 2;
+    } else if (kind === 'chance' || kind === 'chest') {
+      add(parent, geo.cyl, kind === 'chance' ? '#7a4a24' : '#264d6e', 0, 0.12, 0, 0.78, 0.18, 0.78, 'stone');
+      add(parent, geo.thinTorus, kind === 'chance' ? '#f5b95d' : '#8ed0ff', 0, 0.22, 0, 0.68, 0.68, 0.24, 'metal').rotation.x = Math.PI / 2;
       for (let i = 0; i < 3; i++) {
-        const card = add(parent, geo.rbox, i === 1 ? '#8c66bd' : '#57427a', (i - 1) * 0.24, 0.34 + i * 0.04, (i - 1) * 0.05, 0.66, 0.06, 0.92, 'satin');
+        const card = add(parent, geo.rbox, kind === 'chance' ? (i === 1 ? '#e8933c' : '#a35b28') : (i === 1 ? '#4d97cf' : '#2f6591'), (i - 1) * 0.24, 0.34 + i * 0.04, (i - 1) * 0.05, 0.66, 0.06, 0.92, 'satin');
         card.rotation.y = (i - 1) * 0.38;
         card.rotation.z = (i - 1) * -0.08;
       }
-      add(parent, geo.gem, '#ffcf66', 0, 0.78, 0, 0.22, 0.28, 0.22, 'glow', false, 1.05);
-      stylizedTree(parent, 0.88, -0.58, 0.48, 0.07);
+      add(parent, geo.gem, kind === 'chance' ? '#ffda6b' : '#9ee5ff', 0, 0.78, 0, 0.22, 0.28, 0.22, 'glow', false, 1.05);
+    } else if (kind === 'jail') {
+      add(parent, geo.rbox, '#58626b', 0, 0.12, 0, 1.66, 0.22, 1.44, 'stone');
+      for (const bx of [-0.54, -0.27, 0, 0.27, 0.54]) {
+        add(parent, geo.cyl, '#2c3238', bx, 0.66, 0.42, 0.04, 0.92, 0.04, 'metal');
+      }
+      add(parent, geo.box, '#3d454d', 0, 1.08, 0, 1.56, 0.14, 1.32, 'metal');
+    } else if (kind === 'airport') {
+      add(parent, geo.rbox, '#485966', 0, 0.1, 0.25, 2.24, 0.1, 0.86, 'stone');
+      for (const lx of [-0.72, -0.24, 0.24, 0.72]) {
+        add(parent, geo.box, '#f2f5f7', lx, 0.155, 0.25, 0.26, 0.015, 0.08, 'matte', false);
+      }
+      add(parent, geo.cyl, '#d9e3eb', -0.68, 0.56, -0.5, 0.14, 0.84, 0.14, 'stone');
+      add(parent, geo.rbox, '#4ea3cf', -0.68, 0.96, -0.5, 0.56, 0.26, 0.46, 'glass');
+      add(parent, geo.rbox, '#2f5a78', -0.68, 1.13, -0.5, 0.62, 0.08, 0.52, 'metal');
+      const plane = group(parent, 0.26, 0.48, 0.24);
+      plane.rotation.set(0, -0.35, 0.16);
+      add(plane, geo.cyl, '#ffffff', 0, 0, 0, 0.11, 0.92, 0.11, 'metal').rotation.z = Math.PI / 2;
+      add(plane, geo.box, '#3d8db8', 0, 0, 0, 0.24, 0.04, 1.08, 'satin');
+      add(plane, geo.box, '#e85d4a', -0.38, 0.14, 0, 0.16, 0.26, 0.04, 'satin');
     } else if (kind === 'transit' && index === 9) {
       add(parent, geo.rbox, '#24858c', 0, 0.08, 0.28, 2.38, 0.12, 1.88, 'water', false);
       add(parent, geo.rbox, '#9c784d', 0.22, 0.18, -0.08, 0.56, 0.12, 1.48, 'wood');
@@ -650,30 +668,71 @@ export function createBoardArt() {
 
   function buildStandardBuilding(level: number, ownerColor: string) {
     const b = new Group();
-    b.position.set(0, 0.06, 0);
+    b.position.set(0, 0.08, 0);
     if (level === 0) {
-      add(b, geo.cyl, '#3e4743', 0, 0.12, 0, 0.44, 0.12, 0.44, 'stone');
-      add(b, geo.cyl, ownerColor, 0, 0.19, 0, 0.36, 0.04, 0.36, 'satin');
-      add(b, geo.cyl, '#6e472f', -0.14, 0.56, 0, 0.04, 0.74, 0.04, 'wood');
-      add(b, geo.rbox, ownerColor, 0.14, 0.76, 0, 0.52, 0.3, 0.06, 'satin');
+      add(b, geo.cyl, '#36443d', 0, 0.08, 0, 0.56, 0.14, 0.56, 'stone');
+      add(b, geo.cyl, ownerColor, 0, 0.17, 0, 0.46, 0.06, 0.46, 'satin');
+      add(b, geo.cyl, '#f0d7a2', -0.18, 0.62, 0, 0.055, 0.92, 0.055, 'metal');
+      add(b, geo.sphere, '#ffd966', -0.18, 1.12, 0, 0.08, 0.08, 0.08, 'metal');
+      add(b, geo.rbox, ownerColor, 0.18, 0.88, 0, 0.68, 0.38, 0.08, 'satin');
       return b;
     }
-    const w = [0.8, 0.94, 1.18, 1.4, 1.48][level];
-    const d = [0.7, 0.78, 0.94, 1.1, 1.14][level];
-    const h = [0.3, 0.44, 0.66, 0.84, 1.16][level];
-    add(b, geo.rbox, '#4f554c', 0, 0.1, 0, w + 0.12, 0.12, d + 0.12, 'stone');
-    add(b, geo.rbox, '#e8e1cd', 0, 0.16 + h * 0.5, 0, w, h, d, 'satin');
-    add(b, geo.box, ownerColor, 0, 0.16 + h * 0.14, d * 0.5 + 0.01, w * 0.92, 0.08, 0.03, 'satin');
-    for (let floor = 0; floor < Math.min(level, 3); floor++) {
-      const fy = 0.36 + floor * 0.28;
-      for (const wx of [-w * 0.26, w * 0.26]) {
-        add(b, geo.box, '#ffd878', wx, fy, d * 0.5 + 0.015, 0.16, 0.14, 0.025, 'glow', false, 0.65);
+    if (level === 1) {
+      add(b, geo.rbox, '#3e4a44', 0, 0.08, 0, 1.2, 0.14, 1.02, 'stone');
+      add(b, geo.rbox, '#fff8e8', 0, 0.38, 0, 0.96, 0.52, 0.78, 'satin');
+      add(b, geo.box, '#6e4326', 0, 0.28, 0.4, 0.22, 0.32, 0.04, 'wood');
+      for (const wx of [-0.28, 0.28]) {
+        add(b, geo.box, '#ffe17a', wx, 0.42, 0.4, 0.18, 0.18, 0.04, 'glow', false, 0.85);
       }
+      add(b, geo.pyramid, ownerColor, 0, 0.84, 0, 0.9, 0.46, 0.76, 'satin');
+      return b;
     }
-    add(b, geo.rbox, ownerColor, 0, 0.2 + h, 0, w + 0.14, 0.14, d + 0.14, 'satin');
+    if (level === 2) {
+      add(b, geo.rbox, '#3e4a44', 0, 0.08, 0, 1.36, 0.14, 1.12, 'stone');
+      add(b, geo.rbox, '#fff8e8', 0, 0.58, 0, 1.1, 0.92, 0.88, 'satin');
+      add(b, geo.rbox, ownerColor, 0, 0.56, 0, 1.2, 0.1, 0.98, 'satin');
+      for (const fy of [0.36, 0.78]) {
+        for (const wx of [-0.28, 0.28]) {
+          add(b, geo.box, '#ffe17a', wx, fy, 0.45, 0.2, 0.18, 0.04, 'glow', false, 0.9);
+        }
+      }
+      add(b, geo.pyramid, ownerColor, 0, 1.24, 0, 1.0, 0.5, 0.86, 'satin');
+      return b;
+    }
+    if (level === 3) {
+      add(b, geo.rbox, '#3e4a44', 0, 0.08, 0, 1.66, 0.14, 1.34, 'stone');
+      add(b, geo.rbox, '#35c5dc', 0, 0.17, 0.34, 0.92, 0.06, 0.44, 'water', false);
+      for (const side of [-1, 1]) {
+        add(b, geo.rbox, '#fff8e8', side * 0.44, 0.52, -0.18, 0.64, 0.78, 0.68, 'satin');
+        add(b, geo.box, '#ffe17a', side * 0.44, 0.64, 0.17, 0.22, 0.18, 0.04, 'glow', false, 0.9);
+        add(b, geo.pyramid, ownerColor, side * 0.44, 1.1, -0.18, 0.62, 0.42, 0.62, 'satin');
+      }
+      palmTree(b, 0.64, 0.38, 0.42, 0.12);
+      return b;
+    }
     if (level === 4) {
-      add(b, geo.gem, '#ffd966', 0, 0.5 + h, 0, 0.16, 0.2, 0.16, 'glow', false, 0.95);
+      add(b, geo.rbox, '#383f3d', 0, 0.1, 0, 1.62, 0.16, 1.32, 'stone');
+      add(b, geo.rbox, '#fff7e6', 0, 0.98, 0, 1.24, 1.68, 0.98, 'satin');
+      add(b, geo.rbox, ownerColor, 0, 0.26, 0.38, 0.78, 0.18, 0.42, 'satin');
+      for (let floor = 0; floor < 4; floor++) {
+        const fy = 0.48 + floor * 0.34;
+        add(b, geo.box, ownerColor, 0, fy - 0.14, 0, 1.32, 0.05, 1.06, 'satin');
+        for (const wx of [-0.34, 0, 0.34]) {
+          add(b, geo.box, '#ffde6e', wx, fy, 0.5, 0.18, 0.18, 0.03, 'glow', false, 1.0);
+        }
+      }
+      add(b, geo.rbox, ownerColor, 0, 1.88, 0, 1.36, 0.18, 1.08, 'satin');
+      add(b, geo.cyl, '#f4d272', 0, 2.18, 0, 0.08, 0.42, 0.08, 'metal');
+      add(b, geo.sphere, '#ffe57a', 0, 2.42, 0, 0.14, 0.14, 0.14, 'glow', false, 1.2);
+      return b;
     }
+    add(b, geo.rbox, '#3d3324', 0, 0.12, 0, 1.94, 0.2, 1.62, 'stone');
+    add(b, geo.rbox, '#e2b246', 0, 0.32, 0, 1.68, 0.2, 1.36, 'metal');
+    add(b, geo.rbox, '#fff5d6', 0, 0.88, 0, 1.36, 0.96, 1.08, 'satin');
+    add(b, geo.rbox, ownerColor, 0, 1.44, 0, 1.18, 0.24, 0.94, 'metal');
+    add(b, geo.rbox, '#f5c956', 0, 1.78, 0, 0.84, 0.48, 0.68, 'metal');
+    add(b, geo.gem, '#ffe066', 0, 2.38, 0, 0.38, 0.52, 0.38, 'glow', false, 1.45);
+    add(b, geo.thinTorus, '#ffe994', 0, 2.38, 0, 0.62, 0.62, 0.18, 'metal').rotation.x = Math.PI / 2;
     return b;
   }
 
@@ -904,7 +963,7 @@ export function createBoardArt() {
     return b;
   }
 
-  function buildCenterDiorama(scene: Scene) {
+  function buildCenterDiorama(scene: Object3D) {
     const center = group(scene, 0, 0.08, 0);
     add(center, geo.rbox, '#3e5c45', 0, -0.05, 0, 6.08, 0.24, 6.08, 'stone', false);
     add(center, geo.rbox, '#1d8385', 0, 0.075, 0, 5.76, 0.11, 5.76, 'water', false);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { board, boardPosition, coastTiles, landmarkGroups, landmarks, modes, routeTiles } from '../src/data.ts';
-import { act, actPractice, botAction, canUpgrade, collectionVictory, hasCombo, newGame, practiceAction, restoreGame, score, standings, takeoverPrice, visitFee, winner } from '../src/game.ts';
+import { board, boardPosition, budgets, coastTiles, jailTile, landmarkGroups, landmarks, modes, routeTiles, stationTiles, utilityTiles } from '../src/data.ts';
+import { act, botAction, canUpgrade, collectionVictory, goBonus, hasCombo, newGame, restoreGame, scaledMoney, score, standings, takeoverPrice, tilePrice, visitFee, winner } from '../src/game.ts';
 import type { Action, Game } from '../src/game.ts';
 
 function step(game: Game, action: Action, random = () => 0) {
@@ -10,82 +10,157 @@ function step(game: Game, action: Action, random = () => 0) {
   return transition;
 }
 
+test('40-tile board has exact requested composition and unique positions', () => {
+  assert.equal(board.length, 40);
+  assert.equal(new Set(board.map((_, index) => boardPosition(index).join(','))).size, 40);
+  assert.equal(board.filter(tile => tile.kind === 'landmark').length, 28);
+  assert.equal(stationTiles.length, 4);
+  assert.equal(utilityTiles.length, 2);
+  assert.equal(coastTiles.length, 4);
+  assert.equal(board.filter(tile => tile.kind === 'chance').length, 3);
+  assert.equal(board.filter(tile => tile.kind === 'chest').length, 3);
+  assert.equal(board.filter(tile => tile.kind === 'fee').length, 2);
+  assert.equal(board[0].kind, 'start');
+  assert.equal(board[10].kind, 'jail');
+  assert.equal(board[20].kind, 'festival');
+  assert.equal(board[30].kind, 'airport');
+  assert.deepEqual(
+    landmarkGroups.flatMap(group => group.tiles).sort((a, b) => a - b),
+    board.flatMap((tile, index) => tile.kind === 'landmark' ? [index] : []),
+  );
+});
+
+test('budget tiers 2M, 5M and 10M scale start, GO, purchase and toll consistently', () => {
+  for (const tier of [2, 5, 10] as const) {
+    const game = newGame('quick', 'local', 0, 2, false, tier);
+    const scale = budgets[tier].scale;
+    assert.equal(game.players[0].gold, budgets[tier].start);
+    assert.equal(goBonus(game), 200 * scale);
+    assert.equal(tilePrice(game, 24), landmarks.hue.price * scale);
+    assert.equal(visitFee(game, 24), landmarks.hue.tolls[0] * scale);
+    assert.deepEqual(restoreGame(JSON.stringify(game)), game);
+  }
+});
+
 test('roll, purchase, reject repeated actions and collect upgraded toll', () => {
   const initial = newGame('quick', 'local');
-  initial.players[0].position = initial.players[1].position = 3;
+  const scale = budgets[2].scale;
+  initial.players[0].position = initial.players[1].position = 23;
   assert.equal(act(initial, { type: 'buy' }), null);
   let { game, path } = step(initial, { type: 'roll' });
-  assert.deepEqual(path, [4]);
+  assert.deepEqual(path, [24]);
   assert.equal(game.dice, 1);
-  assert.equal(game.players[0].gold, 2260);
-  assert.equal(initial.players[0].gold, 2200);
-  assert.equal(act(game, { type: 'roll' }), null);
-  const broke = structuredClone(game);
-  broke.players[0].gold = 0;
-  assert.equal(act(broke, { type: 'buy' }), null);
+  assert.equal(game.players[0].gold, budgets[2].start + 60 * scale);
   game = step(game, { type: 'buy' }).game;
-  assert.equal(game.players[0].gold, 2260 - landmarks.hue.price);
+  assert.equal(game.players[0].gold, budgets[2].start + 60 * scale - landmarks.hue.price * scale);
+  assert.equal(game.active, 1);
   assert.equal(act(game, { type: 'buy' }), null);
-  game = step(game, { type: 'upgrade', tile: 4 }).game;
-  assert.equal(canUpgrade(game, 4), false);
-  assert.equal(score(game, 0).assets, landmarks.hue.price + landmarks.hue.upgrades[0]);
-  game = step(game, { type: 'end' }).game;
   game = step(game, { type: 'roll' }).game;
-  assert.deepEqual(game.players.map(player => player.gold), [1875, 2115]);
-  assert.equal(act(game, { type: 'upgrade', tile: 4 }), null);
+  assert.equal(game.players[1].gold, budgets[2].start - (landmarks.hue.tolls[0] - 45) * scale);
+  game = step(game, { type: 'end' }).game;
+  game.players[0].position = 23;
+  game = step(game, { type: 'roll' }).game;
+  game = step(game, { type: 'upgrade', tile: 24 }).game;
+  assert.equal(canUpgrade(game, 24), false);
+  assert.equal(score(game, 0).assets, (landmarks.hue.price + landmarks.hue.upgrades[0]) * scale);
+  game.players[1].position = 23;
+  game = step(game, { type: 'roll' }).game;
+  assert.equal(game.players[1].gold, budgets[2].start - (landmarks.hue.tolls[0] - 45 + landmarks.hue.tolls[1]) * scale);
+  assert.equal(act(game, { type: 'upgrade', tile: 24 }), null);
   assert.equal(act(game, { type: 'upgrade', tile: 999 }), null);
-  game.active = 0;
-  for (const level of [2, 3, 4]) {
-    game.upgraded = false;
-    game = step(game, { type: 'upgrade', tile: 4 }).game;
-    assert.equal(game.properties[4]?.level, level);
+  for (const level of [2, 3, 4, 5]) {
+    game = step(game, { type: 'end' }).game;
+    game.players[0].position = game.players[1].position = 23;
+    game = step(game, { type: 'roll' }).game;
+    game = step(game, { type: 'upgrade', tile: 24 }).game;
+    assert.equal(game.properties[24]?.level, level);
+    game = step(game, { type: 'roll' }).game;
   }
-  game.upgraded = false;
-  assert.equal(canUpgrade(game, 4), false);
-  assert.equal(visitFee(game, 4), 440);
+  game = step(game, { type: 'end' }).game;
+  game.players[0].position = 23;
+  game = step(game, { type: 'roll' }).game;
+  assert.equal(canUpgrade(game, 24), false);
+  assert.equal(visitFee(game, 24), Math.round(landmarks.hue.tolls[4] * 1.65) * scale);
   assert.deepEqual(restoreGame(JSON.stringify(game)), game);
 });
 
-test('card movement can cross start, settle destination and award a mission once', () => {
-  const initial = newGame();
-  initial.players[0].position = 1;
-  initial.players[0].visited = [4, 7];
-  initial.deck = [5];
-  const { game, path } = step(initial, { type: 'roll' });
-  assert.deepEqual(path, [...board.slice(2).map((_, index) => index + 2), 0, 1]);
-  assert.equal(game.players[0].position, 1);
-  assert.equal(game.players[0].gold, 2460);
-  assert.equal(game.players[0].fame, 3);
-  assert.equal(game.lastCard, 5);
-  assert.equal(game.phase, 'buy');
-  assert.equal(game.deck.length, 0);
-  assert.deepEqual(restoreGame(JSON.stringify(game)), game);
-  assert.equal(restoreGame(JSON.stringify({ ...game, properties: [] })), undefined);
-  assert.equal(restoreGame(JSON.stringify({ ...game, active: 7 })), undefined);
-  assert.equal(restoreGame('{'), undefined);
+test('stations and utilities scale visit fee by owned count', () => {
+  const game = newGame('quick', 'local');
+  game.properties[stationTiles[0]] = { owner: 0, level: 0 };
+  assert.equal(visitFee(game, stationTiles[0]), scaledMoney(game, 50));
+  game.properties[stationTiles[1]] = { owner: 0, level: 0 };
+  assert.equal(visitFee(game, stationTiles[0]), scaledMoney(game, 100));
+  game.properties[stationTiles[2]] = { owner: 0, level: 0 };
+  game.properties[stationTiles[3]] = { owner: 0, level: 0 };
+  assert.equal(visitFee(game, stationTiles[0]), scaledMoney(game, 400));
+  assert.equal(hasCombo(game, stationTiles[0]), true);
+
+  game.properties[utilityTiles[0]] = { owner: 1, level: 0 };
+  game.dice = 5;
+  assert.equal(visitFee(game, utilityTiles[0]), scaledMoney(game, 50));
+  game.properties[utilityTiles[1]] = { owner: 1, level: 0 };
+  assert.equal(visitFee(game, utilityTiles[0]), scaledMoney(game, 100));
 });
 
-test('classic borrows and repays, elimination ends immediately, ties stay ties', () => {
-  for (const mode of ['classic', 'elimination'] as const) {
-    const initial = newGame(mode, 'local', 1);
-    initial.players[0].gold = 15;
-    initial.players[0].position = 4;
-    const { game } = step(initial, { type: 'roll' });
-    assert.equal(game.players[0].gold, 0);
-    if (mode === 'elimination') {
-      assert.equal(game.phase, 'finished');
-      assert.equal(winner(game), 1);
-      assert.equal(act(game, { type: 'roll' }), null);
-    } else {
-      assert.equal(game.players[0].debt, 85);
-      game.players[0].position = board.length - 1;
-      game.phase = 'roll';
-      const credited = step(game, { type: 'roll' }).game;
-      assert.equal(credited.players[0].debt, 0);
-      assert.equal(credited.players[0].gold, 115);
-    }
-  }
-  assert.equal(winner(newGame()), null);
+test('festival doubles visit fee on chosen landmark and airport flies to any landmark', () => {
+  const initial = newGame('quick', 'local');
+  initial.properties[24] = { owner: 0, level: 0 };
+  initial.players[0].position = 19;
+  const landedFestival = step(initial, { type: 'roll' }).game;
+  assert.equal(landedFestival.phase, 'festival');
+  const hosted = step(landedFestival, { type: 'festival', tile: 24 }).game;
+  assert.equal(hosted.festivalTile, 24);
+  assert.equal(visitFee(hosted, 24), scaledMoney(hosted, landmarks.hue.tolls[0] * 2));
+  assert.deepEqual(restoreGame(JSON.stringify(hosted)), hosted);
+  let expired = step(hosted, { type: 'end' }).game;
+  expired = step(expired, { type: 'roll' }).game;
+  expired = step(expired, { type: 'pass' }).game;
+  assert.equal(expired.festivalTile, null);
+
+  const airportGame = newGame('quick', 'local');
+  airportGame.players[0].position = 29;
+  const landedAirport = step(airportGame, { type: 'roll' }).game;
+  assert.equal(landedAirport.phase, 'airport');
+  const flew = step(landedAirport, { type: 'fly', tile: 6 }).game;
+  assert.equal(flew.players[0].position, 6);
+  assert.equal(flew.players[0].gold, landedAirport.players[0].gold + scaledMoney(flew, 60));
+  assert.equal(flew.phase, 'buy');
+  assert.deepEqual(restoreGame(JSON.stringify(flew)), flew);
+});
+
+test('jail card moves to jail tile and pays bail on next roll', () => {
+  const initial = newGame('quick', 'local');
+  initial.players[0].position = 6;
+  initial.deck = [4];
+  const jailed = step(initial, { type: 'roll' }).game;
+  assert.equal(jailed.players[0].position, jailTile);
+  assert.equal(jailed.players[0].jailed, 1);
+  assert.equal(jailed.players[0].gold, budgets[2].start);
+  jailed.phase = 'roll';
+  jailed.dice = 0;
+  const waited = step(jailed, { type: 'wait-jail' }).game;
+  assert.equal(waited.active, 1);
+  assert.equal(waited.players[0].position, jailTile);
+  assert.equal(waited.players[0].jailed, undefined);
+  assert.equal(waited.players[0].gold, budgets[2].start);
+  const freed = step(jailed, { type: 'roll' }).game;
+  assert.equal(freed.players[0].jailed, undefined);
+  assert.equal(freed.players[0].gold, budgets[2].start - scaledMoney(freed, 40));
+  assert.equal(freed.players[0].position, jailTile + 1);
+});
+
+test('tax carries unpaid debt and GO pays it before crediting cash', () => {
+  const game = newGame('quick', 'local');
+  game.players[0].gold = scaledMoney(game, 30);
+  game.players[0].position = board.findIndex(tile => tile.kind === 'fee') - 1;
+  const taxed = step(game, { type: 'roll' }).game;
+  assert.equal(taxed.players[0].gold, 0);
+  assert.equal(taxed.players[0].debt, scaledMoney(game, 170));
+  taxed.phase = 'roll';
+  taxed.players[0].position = board.length - 1;
+  const paid = step(taxed, { type: 'roll' }).game;
+  assert.equal(paid.players[0].debt, 0);
+  assert.equal(paid.players[0].gold, scaledMoney(game, 30));
 });
 
 test('30 seeded matches terminate with valid saves in all three modes', () => {
@@ -93,7 +168,8 @@ test('30 seeded matches terminate with valid saves in all three modes', () => {
     for (let seed = 1; seed <= 10; seed++) {
       let value = seed;
       const random = () => ((value = (Math.imul(value, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-      let game = newGame(mode, seed % 2 ? 'local' : 'bot', 0, seed % 3 === 0 ? 2 : seed % 3 === 1 ? 3 : 4, seed > 5);
+      const tier = seed % 3 === 0 ? 10 : seed % 3 === 1 ? 2 : 5;
+      let game = newGame(mode, seed % 2 ? 'local' : 'bot', 0, seed % 3 === 0 ? 2 : seed % 3 === 1 ? 3 : 4, seed > 5, tier);
       let remaining = modes[mode].rounds * game.players.length * 4;
       while (game.phase !== 'finished' && remaining-- > 0) {
         game = step(game, botAction(game), random).game;
@@ -105,71 +181,35 @@ test('30 seeded matches terminate with valid saves in all three modes', () => {
   }
 });
 
-test('four-player elimination advances the round and restores old and new saves', () => {
-  const game = newGame('elimination', 'local', 0, 4);
-  game.active = 3;
-  game.players[3].position = 4;
-  game.players[3].gold = 15;
-  game.properties[4] = { owner: 3, level: 2 };
-  const first = step(game, { type: 'roll' });
-  assert.equal(first.dice, 1);
-  assert.equal(first.game.dice, 0);
-  assert.equal(first.game.active, 0);
-  assert.equal(first.game.round, 2);
-  assert.equal(first.game.properties[4], null);
-  assert.equal(first.game.players[3].eliminated, true);
-  assert.deepEqual(restoreGame(JSON.stringify(first.game)), first.game);
-  first.game.players[3].fame = 100;
-  assert.equal(winner(first.game), null);
-  first.game.players[2].fame = 1;
-  assert.equal(winner(first.game), 2);
+test('Tour wins by three color sets and takeover respects hotels', () => {
+  const game = newGame('quick', 'bot', 0, 2, true);
+  const tiles = routeTiles.slice(0, 3).flat();
+  const last = tiles.at(-1)!;
+  const tile = board[last];
+  assert.equal(tile.kind, 'landmark');
+  if (tile.kind !== 'landmark') return;
+  game.phase = 'buy';
+  game.active = 1;
+  game.players[1].position = last;
+  game.players[1].gold = tilePrice(game, last);
+  for (const index of tiles.slice(0, -1)) game.properties[index] = { owner: 1, level: 0 };
+  const result = step(game, { type: 'buy' }).game;
+  assert.equal(result.phase, 'finished');
+  assert.equal(winner(result), 1);
+  assert.deepEqual(collectionVictory(result), { owner: 1, goal: 'routes' });
 
-  for (const index of [0, 1]) {
-    first.game.players[index].position = 4;
-    first.game.players[index].gold = 15;
-  }
-  const second = step(first.game, { type: 'roll' }).game;
-  assert.equal(second.active, 1);
-  const finished = step(second, { type: 'roll' }).game;
-  assert.equal(finished.phase, 'finished');
-  assert.equal(winner(finished), 2);
-  assert.deepEqual(restoreGame(JSON.stringify(finished)), finished);
-
-  const old = newGame('elimination', 'local');
-  assert.deepEqual(restoreGame(JSON.stringify({ ...old, version: 1, eliminated: null, properties: old.properties.slice(0, 12) })), old);
-  old.phase = 'finished';
-  old.players[0].gold = 0;
-  const restored = restoreGame(JSON.stringify({ ...old, version: 1, eliminated: 0, properties: old.properties.slice(0, 12) }));
-  assert.ok(restored);
-  assert.equal(winner(restored), 1);
-  assert.equal(restoreGame(JSON.stringify({ ...game, opponent: 'bot' })), undefined);
-});
-
-test('practice guides purchase, upgrade and toll, then stops before the next round', () => {
-  const initial = newGame();
-  assert.equal(actPractice(initial, { type: 'end' }), null);
-  const roll = actPractice(initial, { type: 'roll' });
-  assert.ok(roll);
-  assert.deepEqual(roll.path, [1, 2, 3, 4]);
-  assert.equal(actPractice(roll.game, { type: 'pass' }), null);
-  let game = roll.game;
-  const actions: Action[] = [{ type: 'buy' }, { type: 'upgrade', tile: 4 }, { type: 'end' }, { type: 'roll' }, { type: 'end' }];
-  for (const action of actions) {
-    assert.deepEqual(practiceAction(game), action);
-    const transition = actPractice(game, action);
-    assert.ok(transition);
-    game = transition.game;
-  }
-  assert.equal(practiceAction(game), null);
-  assert.equal(actPractice(game, { type: 'roll' }), null);
-  assert.deepEqual(game.properties[4], { owner: 0, level: 1 });
-  assert.deepEqual(game.players.map(traveler => traveler.gold), [1875, 2115]);
-  assert.deepEqual(initial, newGame());
+  const takeGame = newGame('quick', 'local', 0, 2, true);
+  takeGame.properties[24] = { owner: 0, level: 4 };
+  takeGame.players[1].position = 23;
+  takeGame.active = 1;
+  const hitHotel = step(takeGame, { type: 'roll' }).game;
+  assert.equal(hitHotel.phase, 'manage');
+  assert.equal(takeoverPrice(hitHotel), undefined);
 });
 
 test('standings sort by score, share ranks and keep eliminated players last', () => {
   const game = newGame('elimination', 'local', 0, 4);
-  game.players[0].gold = 1000;
+  game.players[0].gold = 1_000_000;
   game.players[3].gold = 0;
   game.players[3].fame = 30;
   game.players[3].eliminated = true;
@@ -177,163 +217,4 @@ test('standings sort by score, share ranks and keep eliminated players last', ()
   assert.equal(winner(game), null);
   game.players[2].fame = 1;
   assert.equal(winner(game), 2);
-});
-
-test('32-tile board preserves old positions and the fourth coast wins ahead of score', () => {
-  assert.equal(board.length, 32);
-  assert.equal(new Set(board.map((_, index) => boardPosition(index).join(','))).size, 32);
-  assert.equal(coastTiles.length, 4);
-  const game = newGame('quick', 'local');
-  const old = { ...game, version: 2, collectionMission: true, properties: game.properties.slice(0, 12) };
-  old.players[0].position = 7;
-  old.properties[7] = { owner: 0, level: 1 };
-  const restored = restoreGame(JSON.stringify(old));
-  assert.equal(restored?.players[0].position, 7);
-  assert.deepEqual(restored?.properties[7], old.properties[7]);
-  assert.equal(restored?.properties.length, 32);
-  assert.ok(restored && !('collectionMission' in restored));
-  game.phase = 'buy';
-  game.players[0].position = coastTiles[3];
-  game.players[1].gold = 9000;
-  for (const coast of coastTiles.slice(0, 3)) game.properties[coast] = { owner: 0, level: 0 };
-  const result = step(game, { type: 'buy' }).game;
-  assert.equal(result.phase, 'finished');
-  assert.equal(winner(result), 0);
-  assert.deepEqual(standings(result).map(({ index, rank }) => [index, rank]), [[0, 1], [1, 2]]);
-  assert.deepEqual(restoreGame(JSON.stringify(result)), result);
-});
-
-test('landmark book lists every purchasable tile exactly once', () => {
-  assert.deepEqual(landmarkGroups.flatMap(group => group.tiles).sort((a, b) => a - b),
-    board.flatMap((tile, index) => tile.kind === 'landmark' ? [index] : []));
-});
-
-test('Tour wins by an entire side or three color sets, with legacy rules and saves intact', () => {
-  for (const [goal, tiles] of [
-    ['line', [...routeTiles[0], coastTiles[0]]],
-    ['routes', routeTiles.slice(0, 3).flat()],
-  ] as const) {
-    const game = newGame('quick', 'bot', 0, 2, true);
-    const last = tiles.at(-1)!;
-    const tile = board[last];
-    assert.equal(tile.kind, 'landmark');
-    if (tile.kind !== 'landmark') continue;
-    game.phase = 'buy';
-    game.active = 1;
-    game.players[1].position = last;
-    game.players[1].gold = tile.landmark.price;
-    game.players[0].gold = 9000;
-    for (const index of tiles.slice(0, -1)) game.properties[index] = { owner: 1, level: 0 };
-    assert.deepEqual(restoreGame(JSON.stringify(game)), game);
-    assert.deepEqual(botAction(game), { type: 'buy' });
-    const result = step(game, { type: 'buy' }).game;
-    assert.equal(result.phase, 'finished');
-    assert.equal(winner(result), 1);
-    assert.deepEqual(collectionVictory(result), { owner: 1, goal });
-    assert.deepEqual(restoreGame(JSON.stringify(result)), result);
-    assert.equal(restoreGame(JSON.stringify({ ...result, phase: 'manage' })), undefined);
-    delete game.tourRules;
-    assert.equal(step(game, { type: 'buy' }).game.phase, 'manage');
-  }
-});
-
-test('Tour takeover charges after the toll, preserves the level and can complete a set', () => {
-  const game = newGame('quick', 'bot', 0, 2, true);
-  game.active = 1;
-  game.players[1].gold = 620;
-  game.players[1].position = coastTiles[0] - 1;
-  const index = coastTiles[0];
-  game.properties[index] = { owner: 0, level: 0 };
-  for (const tile of coastTiles.slice(1)) game.properties[tile] = { owner: 1, level: 0 };
-  const purchase = { type: 'takeover' } as const;
-  assert.equal(act(game, purchase), null);
-  const visit = step(game, { type: 'roll' }).game;
-  assert.equal(visit.phase, 'takeover');
-  assert.equal(takeoverPrice(visit), 600);
-  assert.deepEqual(visit.players.map(player => player.gold), [2220, 600]);
-  assert.deepEqual(restoreGame(JSON.stringify(visit)), visit);
-  assert.equal(restoreGame(JSON.stringify({ ...visit, tourRules: undefined })), undefined);
-  assert.equal(step(visit, { type: 'pass' }).game.properties[index]?.owner, 0);
-  assert.equal(act({ ...visit, players: [visit.players[0], { ...visit.players[1], gold: 599 }] }, purchase), null);
-  assert.deepEqual(botAction(visit), purchase);
-  const won = step(visit, purchase).game;
-  assert.deepEqual(won.players.map(player => player.gold), [2820, 0]);
-  assert.deepEqual(won.properties[index], { owner: 1, level: 0 });
-  assert.equal(winner(won), 1);
-  assert.equal(act(won, purchase), null);
-  assert.deepEqual(restoreGame(JSON.stringify(won)), won);
-});
-
-test('hotels survive elimination and block takeovers, while coast upgrades are refunded on migration', () => {
-  const game = newGame('elimination', 'local', 0, 3, true);
-  game.properties[4] = { owner: 0, level: 4 };
-  game.properties[7] = { owner: 2, level: 1 };
-  game.properties[1] = { owner: 0, level: 0 };
-  game.players[1].position = 3;
-  game.active = 1;
-  const visit = step(game, { type: 'roll' }).game;
-  assert.equal(visit.phase, 'manage');
-  assert.equal(act(visit, { type: 'takeover' }), null);
-  assert.equal(visit.players[0].gold, 2200 + 440 - 45);
-  game.properties[4].level = 3;
-  assert.equal(step(game, { type: 'roll' }).game.phase, 'takeover');
-  game.properties[4].level = 4;
-  game.active = 0;
-  game.phase = 'manage';
-  assert.equal(canUpgrade(game, 1), false);
-  const old = structuredClone(game);
-  old.properties[4]!.level = 3;
-  old.properties[1]!.level = 2;
-  assert.equal(restoreGame(JSON.stringify(old)), undefined);
-  const migrated = restoreGame(JSON.stringify({ ...old, version: 3 }));
-  assert.equal(migrated?.properties[1]?.level, 0);
-  assert.equal(migrated?.players[0].gold, 2480);
-  assert.deepEqual(restoreGame(JSON.stringify(migrated)), migrated);
-  game.phase = 'roll';
-  game.properties[7] = null;
-  game.properties[10] = { owner: 0, level: 1 };
-  game.players[0].position = 4;
-  game.players[0].gold = 0;
-  const eliminated = step(game, { type: 'roll' }).game;
-  assert.equal(eliminated.players[0].eliminated, true);
-  assert.equal(eliminated.properties[10], null);
-  assert.deepEqual(eliminated.properties[4], { owner: 0, level: 4 });
-  assert.equal(visitFee(eliminated, 4), 0);
-  assert.deepEqual(restoreGame(JSON.stringify(eliminated)), eliminated);
-});
-
-test('a complete dãy doubles its visit fee, including upgrades, and split ownership breaks it', () => {
-  const game = newGame('quick', 'local');
-  const [first, last] = routeTiles[0];
-  game.properties[first] = { owner: 0, level: 1 };
-  assert.equal(hasCombo(game, first), false);
-  assert.equal(visitFee(game, first), 130);
-  game.phase = 'buy';
-  game.players[0].position = last;
-  const completed = step(game, { type: 'buy' }).game;
-  assert.equal(visitFee(completed, first), 260);
-  assert.equal(hasCombo(completed, last), true);
-  assert.match(completed.log[0].text, /×2/);
-  const opponentTurn = step(completed, { type: 'end' }).game;
-  opponentTurn.players[1].position = first - 1;
-  opponentTurn.players[1].skill = true;
-  const paid = step(opponentTurn, { type: 'roll' }).game;
-  assert.equal(paid.players[1].gold, 1940);
-  assert.equal(paid.players[0].gold, completed.players[0].gold + 260);
-  paid.properties[last] = { owner: 1, level: 0 };
-  assert.equal(visitFee(paid, first), 130);
-});
-
-test('bot favors an affordable upgrade within reach of its opponent', () => {
-  const game = newGame();
-  game.phase = 'manage';
-  game.active = 1;
-  game.properties[4] = { owner: 1, level: 0 };
-  game.properties[7] = { owner: 1, level: 0 };
-  game.players[0].position = 6;
-  assert.deepEqual(botAction(game), { type: 'upgrade', tile: 7 });
-  game.players[0].position = 0;
-  assert.deepEqual(botAction(game), { type: 'upgrade', tile: 4 });
-  game.players[1].gold = 419;
-  assert.deepEqual(botAction(game), { type: 'end' });
 });

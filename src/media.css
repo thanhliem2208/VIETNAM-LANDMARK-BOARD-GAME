@@ -5,7 +5,7 @@
 
 @media (max-width: 991px) {
   .site-header { padding-inline: .9rem; }
-  .tile-marker { font-size: clamp(.52rem, .85vw, .62rem); }
+  .tile-marker { font-size: clamp(.58rem, .92vw, .68rem); }
   .action-dock__hint { max-inline-size: 12rem; }
 }
 
@@ -24,6 +24,7 @@
 }
 
 @media (max-width: 575px) {
+  .room-dialog__form { grid-template-columns: minmax(0, 1fr); }
   .portal-nav { padding: .75rem; }
   .portal-nav__links { gap: .45rem; }
   .portal-nav__brand { gap: .3rem; }
@@ -41,8 +42,8 @@
   .showcase-dialog__actions { inline-size: 100%; }
   .showcase-dialog__roll, .showcase-dialog__action { flex: 1; }
   .site-header { grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .55rem; padding: .58rem .7rem; }
-  .site-header__match { grid-row: 2; grid-column: 1 / -1; justify-self: start; padding: .23rem .42rem; }
-  .site-header__tools { gap: .3rem; }
+  .site-header__match { grid-row: 3; grid-column: 1 / -1; justify-self: start; flex-wrap: wrap; padding: .23rem .42rem; }
+  .site-header__tools { grid-row: 2; grid-column: 1 / -1; justify-self: stretch; flex-wrap: wrap; gap: .3rem; }
   .site-header__mark { padding: .36rem; }
   .site-header__tools .button { padding: .45rem; min-inline-size: 2.31rem; min-block-size: 2.31rem; }
   .button--header .button__label { display: none; }
@@ -53,18 +54,22 @@
   .player-corner--0 { inset: .55rem auto auto .5rem; }
   .player-corner--1 { inset: .55rem .5rem auto auto; }
   .player-corner--2 { inset: auto auto 6.9rem .5rem; }
-  .player-corner--3 { inset: auto .5rem 6.9rem auto; }
+  .player-corner--3 { inset: auto .5rem 11.2rem auto; }
+  .wallet-3d { inset: auto .5rem 5.4rem; padding: .46rem .58rem; }
+  .wallet-3d__fan { overflow-x: auto; justify-content: flex-start; gap: .48rem; padding: 1.35rem .25rem .35rem; }
+  .wallet-3d__stack { inline-size: 3rem; block-size: 1.7rem; }
   .player-corner__stat--cash { display: none; }
   .camera-controls { inset: 46% .45rem auto auto; gap: .22rem; }
   .camera-controls__button { min-inline-size: 2rem; min-block-size: 2rem; padding: .34rem; }
   .tile-marker { padding: .16rem .28rem; }
   .board-view--flat { min-block-size: max(25rem, 60dvh); }
-  .board-view--flat .board-view__markers { inset: 14% 2% 18%; }
-  .board-view--flat .tile-marker { gap: .12rem; }
-  .tile-marker--landmark { font-size: clamp(.47rem, 2cqw, .61rem); }
+  .board-view--flat .board-view__markers { inset: 4rem .35rem 7.2rem; gap: .16rem; }
+  .board-view--flat .tile-marker { gap: .12rem; padding: .16rem .18rem; font-size: clamp(.52rem, 2.2cqw, .66rem); }
+  .tile-marker--landmark { font-size: clamp(.54rem, 2.3cqw, .66rem); }
   .board-view--flat .tile-marker:not(.tile-marker--landmark) .tile-marker__label, .board-view--flat .tile-marker__owner { display: none; }
   .board-view--flat .tile-marker__players { font-size: .73em; }
   .landmark-list__items { grid-template-columns: minmax(0, 1fr); }
+  .build-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

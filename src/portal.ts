@@ -1,4 +1,4 @@
-import { avatars, collectionSets, customBuildingRank, dailyCoins, diceSkins, equipment, highRollChance, pets, purchaseRequirement, ranks } from './equipment.ts';
+import { achievements, achievementProgress, avatars, collectionSets, customBuildingRank, dailyCoins, diceSkins, equipment, highRollChance, pets, purchaseRequirement, ranks, welcomeCoins } from './equipment.ts';
 import type { Avatar, DiceSkin, EquipmentKind, Pet, Profile } from './equipment.ts';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +15,8 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   const items = el('wardrobe-items');
   const setsContainer = el('collection-sets');
   const setsCount = el('sets-count');
+  const achievementList = el('achievement-list');
+  const achievementsCount = el('achievements-count');
   const themes = el('equipment-themes');
   const notice = el('portal-notice');
   const showcaseDialog = el<HTMLDialogElement>('showcase-dialog');
@@ -84,7 +86,7 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
 
   function apply(value: Profile | null) {
     profile = value;
-    account.textContent = profile ? profile.name : 'Đăng nhập';
+    account.textContent = profile ? (profile.displayName || profile.name) : 'Đăng nhập';
     account.href = profile ? '#equipment' : '#login';
     onProfile(profile);
     renderEquipment();
@@ -139,7 +141,7 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
       ? '<div class="wardrobe__balance"><span class="wardrobe__balance-label">' + profile.wins + ' thắng · ' + profile.matches + ' trận</span><strong class="wardrobe__coins">' + format.format(profile.coins) + ' Xu Di Sản</strong></div>'
         + '<button class="button' + (profile.daily ? ' button--primary' : '') + ' wardrobe__daily" type="button" data-wallet="daily"' + (!profile.daily ? ' disabled' : '') + '>' + (profile.daily ? 'Nhận +' + dailyCoins + ' xu' : 'Đã nhận hôm nay') + '</button>'
         + '<button class="button wardrobe__logout" type="button" data-wallet="logout">Đăng xuất</button>'
-      : '<a class="button button--primary" href="#register">Tạo tài khoản nhận 900 xu</a>';
+      : '<a class="button button--primary" href="#register">Tạo tài khoản nhận ' + welcomeCoins + ' xu</a>';
 
     const ownedIds = new Set(profile?.owned ?? []);
     let unlockedSets = 0;
@@ -162,6 +164,27 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     setsCount.textContent = activeSetObj
       ? 'Đang xem: ' + activeSetObj.name + ' · Bấm lại để xem tất cả'
       : unlockedSets + '/' + collectionSets.length + ' bộ hoàn thành';
+
+    const claimed = new Set(profile?.claimedAchievements ?? []);
+    const achStats = { wins: profile?.wins ?? 0, matches: profile?.matches ?? 0, owned: profile?.owned.length ?? 0 };
+    let claimedCount = 0;
+    achievementList.innerHTML = achievements.map(item => {
+      const progress = achievementProgress(item, achStats);
+      const isClaimed = claimed.has(item.id);
+      if (isClaimed) claimedCount++;
+      const badgeText = isClaimed ? 'Đã nhận' : progress.done ? 'Nhận +' + item.reward + ' xu' : progress.current + '/' + item.target;
+      return '<div class="set-card' + (isClaimed ? ' set-card--unlocked' : progress.done ? ' set-card--active' : '') + '" style="--set-color:' + (isClaimed ? '#70dfa9' : '#f3c679') + '">'
+        + '<div class="set-card__top">'
+        + '<strong class="set-card__name">' + item.name + '</strong>'
+        + (progress.done && !isClaimed && profile
+          ? '<button class="button button--primary" type="button" data-claim="' + item.id + '">' + badgeText + '</button>'
+          : '<span class="set-card__badge">' + badgeText + '</span>')
+        + '</div>'
+        + '<span class="set-card__reward">' + item.desc + ' · Thưởng ' + item.reward + ' xu</span>'
+        + '<progress class="set-card__bar" max="' + item.target + '" value="' + progress.current + '"></progress>'
+        + '</div>';
+    }).join('');
+    achievementsCount.textContent = claimedCount + '/' + achievements.length + ' đã nhận';
 
     const byTier = (a: Avatar | DiceSkin | Pet, b: Avatar | DiceSkin | Pet) => a.rank - b.rank || a.price - b.price;
     const renderCard = (item: Avatar | DiceSkin | Pet) => {
@@ -255,14 +278,16 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
       mode = route;
       const register = mode === 'register';
       if (!el('portal-auth').hidden) password.value = '';
+      el('auth-display-field').hidden = !register;
+      el<HTMLInputElement>('auth-display').required = register;
       el('auth-title').textContent = submit.textContent = register ? 'Đăng ký' : 'Đăng nhập';
-      el('auth-intro').textContent = register ? 'Nhận 4 nhân vật, xúc xắc cơ bản và 900 Xu Di Sản.' : 'Mở lại tủ trang bị và ví Xu Di Sản của bạn.';
+      el('auth-intro').textContent = register ? 'Nhận 4 nhân vật, xúc xắc cơ bản và ' + welcomeCoins + ' Xu Di Sản.' : 'Mở lại tủ trang bị và ví Xu Di Sản của bạn.';
       switchMode.href = register ? '#login' : '#register';
       switchMode.textContent = register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký';
       password.autocomplete = register ? 'new-password' : 'current-password';
       route = 'auth';
     }
-    const playing = route === 'play';
+    const playing = route === 'play' || route.startsWith('play?');
     portal.hidden = playing;
     el('portal-home').hidden = playing || route === 'auth' || route === 'equipment';
     el('portal-auth').hidden = route !== 'auth';
@@ -342,6 +367,11 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   el('show-avatars').addEventListener('click', () => { kind = 'avatar'; selectedSet = ''; renderEquipment(); });
   el('show-dice').addEventListener('click', () => { kind = 'dice'; selectedSet = ''; renderEquipment(); });
   el('show-pets').addEventListener('click', () => { kind = 'pet'; selectedSet = ''; renderEquipment(); });
+  achievementList.addEventListener('click', event => {
+    const btn = (event.target as Element).closest<HTMLButtonElement>('[data-claim]');
+    if (!btn || !profile) return;
+    void update(btn, 'claim', { id: btn.dataset.claim });
+  });
   setsContainer.addEventListener('click', event => {
     const card = (event.target as Element).closest<HTMLButtonElement>('[data-set]');
     if (!card) return;
@@ -359,8 +389,15 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   window.addEventListener('hashchange', navigate);
   window.addEventListener('heritage:match', event => {
     if (!profile) return;
-    const won = Boolean((event as CustomEvent<{ won?: boolean }>).detail?.won);
-    void request('match', { won }).then(apply).catch(() => {});
+    const detail = (event as CustomEvent<{ won?: boolean; wager?: number }>).detail;
+    const won = Boolean(detail?.won);
+    const wager = typeof detail?.wager === 'number' ? detail.wager : 0;
+    void request('match', { won, wager }).then(apply).catch(() => {});
+  });
+  window.addEventListener('heritage:wager', event => {
+    if (!profile) return;
+    const amount = Number((event as CustomEvent<{ amount?: number }>).detail?.amount ?? 0);
+    if (amount > 0) void request('wager', { amount }).then(apply).catch(err => message(err instanceof Error ? err.message : 'Không đủ xu cược.'));
   });
   navigate();
   void request('profile').then(apply).catch(() => {});
