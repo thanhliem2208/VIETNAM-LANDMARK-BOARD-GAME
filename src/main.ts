@@ -61,7 +61,7 @@ function readSettings(): { volume: number; quality: Quality; reduced: boolean; f
   try { saved = JSON.parse(read(settingsKey)) ?? {}; } catch { saved = {}; }
   return {
     volume: typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1 ? saved.volume : .35,
-    quality: qualityLevels.find(level => level === saved.quality) ?? 'medium',
+    quality: qualityLevels.find(level => level === saved.quality) ?? (matchMedia('(max-width: 768px)').matches || matchMedia('(pointer: coarse)').matches ? 'low' : 'medium'),
     reduced: typeof saved.reduced === 'boolean' ? saved.reduced : matchMedia('(prefers-reduced-motion: reduce)').matches,
     flat: saved.flat === true,
   };

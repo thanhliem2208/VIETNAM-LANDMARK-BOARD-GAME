@@ -60,6 +60,7 @@
     padding: .28rem .5rem .28rem .3rem;
     gap: .36rem;
     border-radius: .74rem;
+    backdrop-filter: none;
   }
   .player-corner--active { transform: none; }
   .player-corner--1 .player-corner__wealth,
@@ -78,6 +79,7 @@
     max-inline-size: 100%;
     padding: .3rem .72rem;
     font-size: clamp(.66rem, 2.6vw, .75rem);
+    backdrop-filter: none;
   }
   .wallet-3d {
     position: relative;
@@ -89,8 +91,9 @@
     padding: .38rem .56rem .42rem;
     border-radius: .78rem;
     border: 1px solid #d9b66b52;
-    background: linear-gradient(180deg, #162a23eb 0%, #0e1c17f2 100%);
+    background: linear-gradient(180deg, #162a23f5 0%, #0e1c17fa 100%);
     box-shadow: 0 .4rem 1.2rem #040a07a8;
+    backdrop-filter: none;
     perspective: none;
   }
   .wallet-3d[hidden] + .action-dock { margin-block-start: auto; }
@@ -171,6 +174,7 @@
     max-inline-size: none;
     border-radius: .95rem;
     padding: .46rem .56rem .5rem;
+    backdrop-filter: none;
   }
   .action-dock__info { text-align: center; justify-items: center; }
   .action-dock__status-row { justify-content: center; flex-wrap: wrap; }
@@ -197,9 +201,9 @@
     gap: .22rem;
     padding: .22rem;
     border-radius: .72rem;
-    border: 1px solid #63806e48;
-    background: #0e1d18b8;
-    backdrop-filter: blur(8px);
+    border: 1px solid #63806e58;
+    background: #0e1d18eb;
+    backdrop-filter: none;
   }
   .camera-controls__button {
     min-inline-size: 2rem;

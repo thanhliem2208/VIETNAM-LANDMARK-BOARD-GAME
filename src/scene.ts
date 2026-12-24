@@ -112,10 +112,12 @@ function createTileTexture(index: number, scale = 1000) {
   const isHorizontalSide = spec.side === 1 || spec.side === 3;
   const texW = spec.isCorner ? 768 : isHorizontalSide ? 1024 : 512;
   const texH = spec.isCorner ? 768 : isHorizontalSide ? 512 : 1024;
+  const texScale = typeof matchMedia !== 'undefined' && (matchMedia('(max-width: 768px)').matches || matchMedia('(pointer: coarse)').matches) ? 0.5 : 1;
   const texCanvas = document.createElement('canvas');
-  texCanvas.width = texW;
-  texCanvas.height = texH;
+  texCanvas.width = Math.round(texW * texScale);
+  texCanvas.height = Math.round(texH * texScale);
   const ctx = texCanvas.getContext('2d')!;
+  if (texScale !== 1) ctx.scale(texScale, texScale);
   const groupInfo = propertyGroupOf(index);
   const bgPairs: Record<string, readonly [string, string]> = {
     start: ['#fff8e6', '#f2dca4'],
@@ -367,7 +369,8 @@ function splitBills(amount: number) {
 }
 
 export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElement[], onPick: (tile: number) => void) {
-  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const isMobile = matchMedia('(max-width: 768px)').matches || matchMedia('(pointer: coarse)').matches;
+  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: !isMobile, powerPreference: 'high-performance' });
   const scene = new Scene();
   const pmrem = new PMREMGenerator(renderer);
   const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -398,10 +401,10 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
   scene.add(new HemisphereLight(0xfff1dc, 0x628c88, 2.0));
   const sun = new DirectionalLight(0xffe7bf, 2.85);
   sun.position.set(-7, 16, 8);
-  sun.shadow.camera.left = -12;
-  sun.shadow.camera.right = 12;
-  sun.shadow.camera.top = 12;
-  sun.shadow.camera.bottom = -12;
+  sun.shadow.camera.left = -13.5;
+  sun.shadow.camera.right = 13.5;
+  sun.shadow.camera.top = 13.5;
+  sun.shadow.camera.bottom = -13.5;
   sun.shadow.normalBias = 0.036;
   sun.shadow.bias = -0.0001;
   scene.add(sun);
@@ -837,8 +840,9 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
       frame = 0;
       return;
     }
-    const highFrameRate = Boolean(animation || burst || moneyFX || equippedPet || charFX.isActive());
-    if (!highFrameRate && time - lastRenderTime < 1000 / 30) {
+    const highFrameRate = Boolean(animation || burst || moneyFX || charFX.isActive());
+    const minInterval = isMobile ? 1000 / 15 : 1000 / 30;
+    if (!highFrameRate && time - lastRenderTime < minInterval) {
       frame = requestAnimationFrame(loop);
       return;
     }
@@ -871,7 +875,8 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     sun.shadow.map = null;
     sun.shadow.mapSize.setScalar(value === 'high' ? 2048 : 1024);
     renderer.shadowMap.needsUpdate = true;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, value === 'high' ? 2 : value === 'medium' ? 1.45 : 1));
+    const maxRatio = isMobile ? (value === 'high' ? 1.5 : value === 'medium' ? 1.25 : 1) : (value === 'high' ? 2 : value === 'medium' ? 1.45 : 1);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, maxRatio));
     fit();
     startLoop();
   }
