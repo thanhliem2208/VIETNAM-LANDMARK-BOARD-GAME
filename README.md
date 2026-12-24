@@ -2,6 +2,12 @@
 
 **Hành Trình Di Sản Việt Nam** là trò chơi bàn cờ 3D lấy cảm hứng từ cờ tỷ phú kết hợp các danh lam thắng cảnh nổi tiếng khắp ba miền Việt Nam. Bạn có thể chơi solo với máy (**Dễ / Thường / Khó**) hoặc rủ bạn bè chơi luân phiên **2–4 người** ngay trên cùng một thiết bị.
 
+## Vào chơi
+
+Lần đầu mở game, hãy tạo tài khoản và đặt tên hiển thị hoặc đăng nhập nếu bạn đã có tài khoản. Tên này xuất hiện trong phòng chờ và trên bàn cờ. Nếu bạn mở link mời, game sẽ giữ mã phòng trong lúc bạn đăng ký hoặc đăng nhập.
+
+Sau khi đăng nhập, chọn chế độ chơi và thiết lập ván. Bàn cờ và đồng hồ chỉ xuất hiện khi bạn hoặc chủ phòng bấm **Bắt đầu**. Ván chơi trên thiết bị được lưu riêng cho từng tài khoản trong trình duyệt.
+
 ## Điểm nổi bật
 
 - **Bàn cờ 40 ô góc nhìn 3D sống động**: mặc định ở góc nhìn xéo 3D rộng rãi, có thể chuyển nhanh sang góc nhìn trên xuống hoặc chế độ bàn cờ 2D. Tên địa danh, màu nhóm và giá tiền được hiển thị trực tiếp ngay trong từng ô.

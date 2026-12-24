@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import type { Plugin } from 'vite';
 import { achievements, achievementProgress, dailyCoins, equipment, purchaseRequirement, starterItems, wagerTiers, welcomeCoins } from '../src/equipment.ts';
 import type { Profile } from '../src/equipment.ts';
+import { createRoomMiddleware } from './rooms.ts';
 
 const derive = promisify(scrypt);
 const cookie = 'heritage_session';
@@ -13,12 +14,13 @@ const sessionAge = 60 * 60 * 24 * 14;
 const day = () => new Date().toISOString().slice(0, 10);
 type Account = Omit<Profile, 'daily' | 'owned' | 'claimedAchievements'> & { id: number; display_name: string; password: string; salt: string; claimed: string };
 
-export function createAccountMiddleware(directory = '.game-data') {
+export function createAccountMiddleware(directory = '.game-data', rooms = createRoomMiddleware()) {
   let db: DatabaseSync;
   const attempts = new Map<string, { count: number; expires: number }>();
   const middleware = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const path = req.url?.split('?')[0];
-    if (!path?.startsWith('/api/account/')) return next();
+    const roomRequest = path?.startsWith('/api/room/');
+    if (!path || !roomRequest && !path.startsWith('/api/account/')) return next();
     const route = path.slice('/api/account/'.length);
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -45,6 +47,10 @@ export function createAccountMiddleware(directory = '.game-data') {
       const now = Math.floor(Date.now() / 1000);
       const token = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(cookie + '='))?.slice(cookie.length + 1) ?? '';
       const account = db.prepare('SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.user WHERE s.token = ? AND s.expires > ?').get(token, now) as Account | undefined;
+      if (roomRequest) {
+        if (!account) return send(401, { loginRequired: true, message: 'Bạn cần đăng nhập.' });
+        return rooms(req, res, { id: account.id, displayName: account.display_name || account.name });
+      }
       const profile = (id: number): Profile => {
         const current = db.prepare('SELECT name, display_name, coins, avatar, dice, pet, wins, matches, claimed FROM accounts WHERE id = ?').get(id) as Pick<Account, 'name' | 'display_name' | 'coins' | 'avatar' | 'dice' | 'pet' | 'wins' | 'matches' | 'claimed'>;
         const owned = [...starterItems, ...db.prepare('SELECT item FROM items WHERE user = ?').all(id).map(row => String(row.item))];
@@ -75,7 +81,8 @@ export function createAccountMiddleware(directory = '.game-data') {
         let user = db.prepare('SELECT * FROM accounts WHERE name = ?').get(name) as Account | undefined;
         if (route === 'register') {
           if (user) return fail(409, 'Tên tài khoản đã được dùng.');
-          const displayName = (typeof data.displayName === 'string' ? data.displayName.trim() : '').slice(0, 32) || name;
+          const displayName = typeof data.displayName === 'string' ? data.displayName.trim() : '';
+          if (!displayName || Array.from(displayName).length > 32) return fail(400, 'Tên hiển thị cần từ 1 đến 32 ký tự.');
           const salt = randomBytes(16).toString('hex');
           const hash = (await derive(password, salt, 64) as Buffer).toString('hex');
           const result = db.prepare('INSERT OR IGNORE INTO accounts (name, display_name, salt, password, coins) VALUES (?, ?, ?, ?, ?)').run(name, displayName, salt, hash, welcomeCoins);

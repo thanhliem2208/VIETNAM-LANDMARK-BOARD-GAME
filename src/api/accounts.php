@@ -18,11 +18,16 @@ function accountCookie(string $token, int $expires): void
         'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
 }
 
+function accountSession(): string
+{
+    $token = $_COOKIE['heritage_session'] ?? '';
+    return is_string($token) && preg_match('/^[0-9a-f]{64}$/D', $token) ? hash('sha256', $token) : '';
+}
+
 function accountRequest(PDO $db, string $route, array $data, array $catalog): ?array
 {
     $now = time();
-    $token = $_COOKIE['heritage_session'] ?? '';
-    $session = is_string($token) && preg_match('/^[0-9a-f]{64}$/D', $token) ? hash('sha256', $token) : '';
+    $session = accountSession();
     if ($route === 'register' || $route === 'login') {
         rateLimit($db, 'auth', 12);
         $name = is_string($data['name'] ?? null) ? trim($data['name']) : '';
@@ -32,11 +37,11 @@ function accountRequest(PDO $db, string $route, array $data, array $catalog): ?a
         }
         $hashInput = hash('sha256', $password);
         if ($route === 'register') {
-            $display = is_string($data['displayName'] ?? null) ? trim($data['displayName']) : '';
-            preg_match('/^.{0,32}/us', $display, $prefix);
+            $display = is_string($data['displayName'] ?? null) ? preg_replace('/^\s+|\s+$/u', '', $data['displayName']) : '';
+            if (!preg_match('/^.{1,32}$/usD', $display)) fail(400, 'Tên hiển thị cần từ 1 đến 32 ký tự.');
             try {
                 query($db, 'INSERT INTO heritage_accounts (name, display_name, password, coins) VALUES (?, ?, ?, ?)',
-                    [$name, ($prefix[0] ?? '') ?: $name, password_hash($hashInput, PASSWORD_BCRYPT), $catalog['welcomeCoins']]);
+                    [$name, $display, password_hash($hashInput, PASSWORD_BCRYPT), $catalog['welcomeCoins']]);
             } catch (PDOException $error) {
                 if ((int) ($error->errorInfo[1] ?? 0) === 1062) fail(409, 'Tên tài khoản đã được dùng.');
                 throw $error;

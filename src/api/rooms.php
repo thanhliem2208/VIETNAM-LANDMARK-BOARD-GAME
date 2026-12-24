@@ -8,7 +8,7 @@ const ROOM_LIFETIME = 14400000;
 function roomView(array $room, int $seat, int $now, ?string $token = null): array
 {
     $view = $room;
-    unset($view['options'], $view['members']);
+    unset($view['options'], $view['members'], $view['accounts']);
     $view['seat'] = $seat;
     $view['seats'] = array_keys(array_filter($room['members']));
     $view['serverTime'] = $now;
@@ -44,8 +44,10 @@ function roomAction(array $rules, mixed $raw): array
     return ['type' => $type, $field => $value];
 }
 
-function roomRequest(PDO $db, string $route, array $data, array $rules): array
+function roomRequest(PDO $db, string $route, array $data, array $rules, array $account): array
 {
+    $accountId = (int) $account['id'];
+    $displayName = $account['display_name'] !== '' ? $account['display_name'] : $account['name'];
     $now = (int) floor(microtime(true) * 1000);
     if ($route === 'create') {
         foreach (['capacity' => 'playerCounts', 'budget' => 'budgetTiers', 'duration' => 'durationTiers'] as $key => $list) {
@@ -58,12 +60,15 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
         if ((int) query($db, 'SELECT COUNT(*) FROM heritage_rooms')->fetchColumn() >= 256) fail(503, 'Máy chủ đã đủ phòng.');
         $token = bin2hex(random_bytes(24));
         $members = array_fill(0, $data['capacity'], null);
+        $accounts = $names = $members;
         $members[0] = $token;
+        $accounts[0] = $accountId;
+        $names[0] = $displayName;
         $options = array_intersect_key($data, array_flip(['capacity', 'budget', 'duration', 'mode']));
         $options['role'] = ($data['role'] ?? null) === 1 ? 1 : 0;
         $options['tour'] = ($data['tour'] ?? null) === true;
         $room = ['code' => strtoupper(bin2hex(random_bytes(4))), 'host' => 0, 'capacity' => $data['capacity'], 'revision' => 0,
-            'members' => $members, 'options' => $options, 'game' => null, 'move' => null, 'turnEndsAt' => 0];
+            'members' => $members, 'accounts' => $accounts, 'names' => $names, 'options' => $options, 'game' => null, 'move' => null, 'turnEndsAt' => 0];
         query($db, 'INSERT INTO heritage_rooms (code, expires, state) VALUES (?, ?, ?)', [$room['code'], $now + ROOM_LIFETIME, json($room)]);
         return roomView($room, 0, $now, $token);
     }
@@ -78,7 +83,7 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
         $room = json_decode($state, true, 512, JSON_THROW_ON_ERROR);
         $token = $_SERVER['HTTP_X_ROOM_TOKEN'] ?? '';
         $seat = preg_match('/^[a-f0-9]{48}$/D', $token) ? array_search($token, $room['members'], true) : false;
-        if ($seat === false) fail(401, 'Bạn chưa có chỗ trong phòng.');
+        if ($seat === false || ($room['accounts'][$seat] ?? null) !== $accountId) fail(401, 'Bạn chưa có chỗ trong phòng.');
         $revision = $room['revision'];
         roomTick($rules, $room, $now);
         if ($room['revision'] === $revision) return roomView($room, $seat, $now);
@@ -87,7 +92,7 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
         if ($state === false) fail(404, 'Phòng không tồn tại hoặc đã hết hạn.');
         $room = json_decode($state, true, 512, JSON_THROW_ON_ERROR);
         $seat = array_search($token, $room['members'], true);
-        if ($seat === false) fail(401, 'Bạn chưa có chỗ trong phòng.');
+        if ($seat === false || ($room['accounts'][$seat] ?? null) !== $accountId) fail(401, 'Bạn chưa có chỗ trong phòng.');
         $revision = $room['revision'];
         roomTick($rules, $room, $now);
         if ($room['revision'] !== $revision) query($db, 'UPDATE heritage_rooms SET state = ? WHERE code = ?', [json($room), $code]);
@@ -101,7 +106,7 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
     $revision = $room['revision'];
     $token = $_SERVER['HTTP_X_ROOM_TOKEN'] ?? '';
     $seat = preg_match('/^[a-f0-9]{48}$/D', $token) ? array_search($token, $room['members'], true) : false;
-    if ($route !== 'join' && $seat === false) fail(401, 'Bạn chưa có chỗ trong phòng.');
+    if ($route !== 'join' && ($seat === false || ($room['accounts'][$seat] ?? null) !== $accountId)) fail(401, 'Bạn chưa có chỗ trong phòng.');
     roomTick($rules, $room, $now);
     if ($room['revision'] !== $revision) {
         query($db, 'UPDATE heritage_rooms SET state = ? WHERE code = ?', [json($room), $code]);
@@ -122,10 +127,14 @@ function roomRequest(PDO $db, string $route, array $data, array $rules): array
             $seat = array_search(null, $room['members'], true);
             if ($running || $seat === false) fail(409, 'Phòng đã đủ người hoặc ván đã bắt đầu.');
             $room['members'][$seat] = $newToken = bin2hex(random_bytes(24));
+            $room['accounts'][$seat] = $accountId;
+            $room['names'][$seat] = $displayName;
             $room['revision']++;
             break;
         case 'leave':
             $room['members'][$seat] = null;
+            $room['accounts'][$seat] = null;
+            $room['names'][$seat] = null;
             $seats = array_keys(array_filter($room['members']));
             if (!$seats) {
                 query($db, 'DELETE FROM heritage_rooms WHERE code = ?', [$code]);

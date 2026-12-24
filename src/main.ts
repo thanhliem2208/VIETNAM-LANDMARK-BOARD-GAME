@@ -68,7 +68,8 @@ function readSettings(): { volume: number; quality: Quality; reduced: boolean; f
 }
 
 const settings = readSettings();
-let game = restoreGame(read(savedGameKey)) ?? newGame('quick', 'bot', 0, 2, true);
+let offlineGame: Game | undefined;
+let game: Game;
 let previousGame: Game | null = null;
 let three: ReturnType<typeof createScene> | undefined;
 let sceneError = false;
@@ -78,7 +79,7 @@ let busy = false;
 let timer: number | undefined;
 let audio: AudioContext | undefined;
 let tileShown = 0;
-let restoredResult = game.phase === 'finished';
+let restoredResult = false;
 let rollOutcome = '';
 let playing = false;
 let currentWager: WagerTier = 0;
@@ -86,17 +87,35 @@ let matchTicket = '';
 let pendingMatch: { amount: WagerTier; ticket: string; account: string } | null = null;
 let startingMatch = false;
 let settlingMatch = false;
-if (phpHost) {
+let profile: Profile | null = null;
+const accountKey = (key: string) => key + ':' + profile?.name;
+function restoreAccountGame() {
+  offlineGame = undefined;
+  currentWager = 0;
+  matchTicket = '';
+  pendingMatch = null;
+  rollOutcome = '';
+  autoOpenedKey = '';
+  rooms.setAccount(profile?.name);
+  if (!profile) return;
+  for (const key of [savedGameKey, matchKey]) {
+    const legacy = read(key);
+    if (!legacy || read(accountKey(key))) continue;
+    try {
+      localStorage.setItem(accountKey(key), legacy);
+      localStorage.removeItem(key);
+    } catch {}
+  }
+  offlineGame = restoreGame(read(accountKey(savedGameKey)));
+  if (!phpHost) return;
   try {
-    const saved = JSON.parse(read(matchKey));
-    if (saved?.endsAt === game.endsAt && typeof saved.ticket === 'string' && wagerTiers.includes(saved.amount)) {
+    const saved = JSON.parse(read(accountKey(matchKey)));
+    if (offlineGame && saved?.endsAt === offlineGame.endsAt && typeof saved?.ticket === 'string' && wagerTiers.includes(saved.amount)) {
       matchTicket = saved.ticket;
       currentWager = saved.amount;
     }
   } catch {}
 }
-let profile: Profile | null = null;
-let offlineGame: Game | null = null;
 let clockOffset = 0;
 const canControl = (): boolean => rooms.hasSession ? Boolean(rooms.current?.game && rooms.current.seat === game.active && rooms.connected) : !isBotTurn(game);
 let avatarThumbs: Record<string, string> = {};
@@ -137,7 +156,9 @@ function renderDiceBadge(value: number) {
 
 const tileColors = { start: '#f2c779', jail: '#9fb0bd', festival: '#f1c16d', airport: '#72c2eb', chance: '#f4b566', chest: '#8cc7f0', fee: '#eea38d' };
 
-const markers = board.map((tile, index) => {
+let markers: HTMLButtonElement[] = [];
+let coastButtons: HTMLButtonElement[] = [];
+function createMarker(tile: typeof board[number], index: number) {
   const marker = document.createElement('button');
   marker.type = 'button';
   const coastal = tile.kind === 'landmark' && tile.landmark.coast;
@@ -151,15 +172,15 @@ const markers = board.map((tile, index) => {
   marker.addEventListener('click', () => showTile(index));
   byId('markers').append(marker);
   return marker;
-});
-const coastButtons = coastTiles.map(index => {
+}
+function createCoastButton(index: number) {
   const button = document.createElement('button');
   button.className = 'mission__coast-tile';
   button.type = 'button';
   button.addEventListener('click', () => showTile(index));
   byId('coast-tiles').append(button);
   return button;
-});
+}
 byId('mode-options').innerHTML = Object.entries(modes).map(([mode, config]) => '<option class="game-dialog__option" value="' + mode + '">' + config.name + '</option>').join('');
 byId('budget-options').innerHTML = budgetTiers.map(tier => '<option class="game-dialog__option" value="' + tier + '">' + budgets[tier].name + ' (' + number.format(budgets[tier].start) + 'đ)</option>').join('');
 byId('duration-options').innerHTML = durationTiers.map(tier => '<option class="game-dialog__option" value="' + tier + '">' + matchDurations[tier] + '</option>').join('');
@@ -431,11 +452,18 @@ function openBuildPopup(index: number) {
   buildDialog.showModal();
 }
 
+function roomPlayerName(index: number) {
+  const room = rooms.current;
+  const display = room ? room.names[index] : index === 0 ? profile?.displayName : null;
+  return display || playerName(game, index);
+}
+
 function render() {
+  if (!playing) return;
   const traveler = player(game);
   const target = board[traveler.position];
   const bot = isBotTurn(game);
-  const active = playerName(game, game.active);
+  const active = roomPlayerName(game.active);
   const practice = previousGame !== null;
   const next = practice ? practiceAction(game) : null;
   const takeover = game.phase === 'takeover' ? takeoverPrice(game) : undefined;
@@ -461,12 +489,15 @@ function render() {
     return '<article class="player-corner player-corner--' + index + (game.active === index && game.phase !== 'finished' ? ' player-corner--active' : '') + (item.eliminated ? ' player-corner--eliminated' : '') + '" style="--player-color:' + playerColor(game, index) + '">' +
       avatarMarkup +
       '<div class="player-corner__body">' +
-      '<strong class="player-corner__name">' + playerName(game, index) + (room?.seat === index ? ' (Bạn)' : '') + (item.withdrawn ? ' · Rút lui' : item.eliminated ? ' · Loại' : room?.game && !room.seats.includes(index) ? ' · Đã rời' : '') + '</strong>' +
+      '<strong class="player-corner__name"></strong>' +
       '<div class="player-corner__wealth">' +
       '<span class="player-corner__stat player-corner__stat--total" title="Tiền">' + icon('coins') + '<span class="player-corner__num">' + number.format(Math.max(0, item.gold)) + '</span></span>' +
       '</div></div></article>';
   }).join('');
-  if (!room && profile?.displayName) byId('players').querySelector('.player-corner__name')!.textContent = profile.displayName + (game.players[0].eliminated ? ' · Loại' : '');
+  byId('players').querySelectorAll('.player-corner__name').forEach((label, index) => {
+    const item = game.players[index];
+    label.textContent = roomPlayerName(index) + (room?.seat === index ? ' (Bạn)' : '') + (item.withdrawn ? ' · Rút lui' : item.eliminated ? ' · Loại' : room?.game && !room.seats.includes(index) ? ' · Đã rời' : '');
+  });
 
   const diceScore = byId('dice-score');
   diceScore.hidden = !game.dice || busy;
@@ -488,9 +519,6 @@ function render() {
   } else if (practice && !next) {
     status = 'Đã hoàn thành lượt chơi thử';
     hint = 'Máy đã trả phí ghé thăm. Số vàng nhận được nằm trong Nhật ký hành trình.';
-  } else if (rooms.hasSession && !room?.game) {
-    status = !rooms.connected ? 'Mất kết nối với phòng' : room ? 'Đang chờ bắt đầu ván' : 'Đang kết nối lại với phòng';
-    controls = button('Mở phòng', 'open-room', 'users', true);
   } else if (game.phase === 'finished') {
     status = 'Ván chơi đã kết thúc';
     controls = button('Xem kết quả', 'result', 'flag', true);
@@ -498,7 +526,7 @@ function render() {
     hint = 'Máy đang tính nước đi…';
     controls = button('Đang chờ đến lượt', 'roll', 'dice-5', true, true);
   } else if (room && !canControl()) {
-    hint = rooms.connected ? 'Đang chờ ' + active.toLowerCase() + ' hoàn thành lượt.' : 'Mất kết nối. Đang kết nối lại…';
+    hint = rooms.connected ? 'Đang chờ ' + active + ' hoàn thành lượt.' : 'Mất kết nối. Đang kết nối lại…';
   } else if (game.phase === 'roll' && traveler.jailed) {
     status = 'Đang bị tạm giữ';
     hint = 'Trả phí để tung ngay hoặc nghỉ một lượt.';
@@ -623,7 +651,7 @@ function render() {
   renderWallet();
   drawIcons();
   const promptKey = game.round + ':' + game.active + ':' + traveler.position + ':' + game.phase + ':' + (game.properties[traveler.position]?.level ?? -1);
-  if (playing && !busy && canControl() && !modalOpen() && (canBuy(game) || canUpgrade(game, traveler.position)) && autoOpenedKey !== promptKey) {
+  if (!busy && canControl() && !modalOpen() && (canBuy(game) || canUpgrade(game, traveler.position)) && autoOpenedKey !== promptKey) {
     autoOpenedKey = promptKey;
     openBuildPopup(traveler.position);
   }
@@ -745,9 +773,14 @@ function showResult() {
   open(result);
 }
 
+function saveOfflineGame(state: Game) {
+  offlineGame = state;
+  store(accountKey(savedGameKey), state);
+}
+
 function recordMatch() {
-  if (previousGame || rooms.hasSession || !profile || game.phase !== 'finished') return;
-  const won = winner(game) === 0;
+  if (previousGame || rooms.hasSession || !profile || offlineGame?.phase !== 'finished') return;
+  const won = winner(offlineGame) === 0;
   if (!phpHost) {
     window.dispatchEvent(new CustomEvent('heritage:match', { detail: { won, wager: currentWager } }));
     return;
@@ -758,7 +791,7 @@ function recordMatch() {
   void portal.finishMatch(ticket, won).then(() => {
     if (matchTicket !== ticket) return;
     matchTicket = '';
-    store(matchKey, null);
+    store(accountKey(matchKey), null);
   }).catch(() => {}).finally(() => { settlingMatch = false; });
 }
 function scheduleBot() {
@@ -801,7 +834,7 @@ async function command(action: Action, fromBot = false) {
   const activeDiceRank = previous.active === 0 ? (diceSkins.find(item => item.id === profile?.dice)?.rank ?? 0) : 0;
   const step = previousGame ? actPractice(game, action) : act(game, action, Math.random, activeDiceRank);
   if (!step) return;
-  if (!previousGame) store(savedGameKey, step.game);
+  if (!previousGame) saveOfflineGame(step.game);
   await applyTransition(step, action, fromBot);
 }
 
@@ -892,7 +925,7 @@ async function applyTransition(step: Transition, action: Action, fromBot = false
 }
 
 async function restart(mode: Mode, opponent: Opponent, role: 0 | 1, count: PlayerCount = 2, tourRules = false, budget: BudgetTier = 2, wager: WagerTier = 0, difficulty: BotDifficulty = 'normal', duration: MatchDuration = 30) {
-  if (busy || rooms.hasSession || startingMatch) return;
+  if (!profile || busy || rooms.hasSession || startingMatch) return;
   let ticket = '';
   if (phpHost && !previousGame && profile) {
     startingMatch = true;
@@ -922,18 +955,47 @@ async function restart(mode: Mode, opponent: Opponent, role: 0 | 1, count: Playe
     window.dispatchEvent(new CustomEvent('heritage:wager', { detail: { amount: currentWager } }));
   }
   three?.clearCharacterFX();
-  game = newGame(mode, opponent, role, count, tourRules, budget, difficulty, duration);
+  const nextGame = newGame(mode, opponent, role, count, tourRules, budget, difficulty, duration);
   if (!previousGame) {
-    store(savedGameKey, game);
+    saveOfflineGame(nextGame);
     if (phpHost) {
       matchTicket = ticket;
-      store(matchKey, ticket ? { ticket, amount: wager, endsAt: game.endsAt } : null);
+      store(accountKey(matchKey), ticket ? { ticket, amount: wager, endsAt: nextGame.endsAt } : null);
     }
   }
+  if (!playing) history.replaceState(null, '', '#play');
+  showBoard(nextGame);
   three?.camera('reset');
-  three?.setGame(game);
-  render();
   actionArea.querySelector<HTMLButtonElement>('.button')?.focus({ preventScroll: true });
+}
+
+function setPlaying(active: boolean) {
+  playing = active;
+  byId('game-layout').hidden = byId('site-header').hidden = !active;
+  byId('portal').hidden = active;
+  byId('portal-resume').hidden = rooms.hasSession || !offlineGame || offlineGame.phase === 'finished';
+  if (!active) {
+    three?.setVisible(false);
+    window.clearTimeout(timer);
+  }
+}
+
+function showBoard(state: Game) {
+  game = state;
+  setPlaying(true);
+  if (!markers.length) {
+    markers = board.map(createMarker);
+    coastButtons = coastTiles.map(createCoastButton);
+  }
+  three?.setEquipment(rooms.current?.game ? null : profile);
+  three?.setGame(game);
+  void loadScene();
+  render();
+  updateMatchTimer();
+  if (restoredResult && !modalOpen()) {
+    showResult();
+    restoredResult = false;
+  }
   scheduleBot();
 }
 
@@ -956,6 +1018,7 @@ async function loadScene() {
   updateScene();
   try {
     const scene = await import('./scene.ts');
+    if (!playing || settings.flat) return;
     three = scene.createScene(canvas, markers, showTile);
     three.setEquipment(rooms.current?.game ? null : profile);
     three.setGame(game);
@@ -970,21 +1033,22 @@ async function loadScene() {
   }
 }
 
-newGameButton.addEventListener('click', () => {
+function showSetup(wager: WagerTier) {
   if (busy) return;
-  opponentOptions.value = game.opponent === 'bot' ? 'bot' : String(game.players.length);
-  byId<HTMLSelectElement>('mode-options').value = game.mode;
-  byId<HTMLSelectElement>('budget-options').value = String(game.budget);
-  byId<HTMLSelectElement>('duration-options').value = String(game.duration ?? 30);
-  byId<HTMLSelectElement>('wager-options').value = String(currentWager);
-  byId<HTMLSelectElement>('difficulty-options').value = game.botDifficulty ?? 'normal';
+  opponentOptions.value = offlineGame?.opponent === 'local' ? String(offlineGame.players.length) : 'bot';
+  byId<HTMLSelectElement>('mode-options').value = offlineGame?.mode ?? 'quick';
+  byId<HTMLSelectElement>('budget-options').value = String(offlineGame?.budget ?? 2);
+  byId<HTMLSelectElement>('duration-options').value = String(offlineGame?.duration ?? 30);
+  byId<HTMLSelectElement>('wager-options').value = String(wager);
+  byId<HTMLSelectElement>('difficulty-options').value = offlineGame?.botDifficulty ?? 'normal';
   syncDifficultyVisibility();
-  characterOptions.value = String(game.playerCharacter);
-  byId<HTMLInputElement>('tour-options').checked = game.tourRules === true;
-  byId('replace-save').hidden = game.phase === 'finished' || game.round === 1 && game.active === 0 && game.phase === 'roll';
+  characterOptions.value = String(offlineGame?.playerCharacter ?? 0);
+  byId<HTMLInputElement>('tour-options').checked = !offlineGame || offlineGame.tourRules === true;
+  byId('replace-save').hidden = !offlineGame || offlineGame.phase === 'finished';
   showSkill();
   open(setup);
-});
+}
+newGameButton.addEventListener('click', () => showSetup(currentWager));
 byId('guide').addEventListener('click', () => open(guideDialog));
 byId('landmarks').addEventListener('click', () => showLandmarks());
 byId('goals-btn').addEventListener('click', () => open(byId<HTMLDialogElement>('goals-dialog')));
@@ -1039,6 +1103,12 @@ setupForm.addEventListener('submit', event => {
 document.querySelectorAll<HTMLDialogElement>('.game-dialog').forEach(dialog => {
   dialog.querySelector('.button[data-close]')?.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
+    if (!playing) {
+      if ((dialog === setup || dialog.id === 'room-dialog') && !modalOpen() && isGameRoute()) {
+        history.replaceState(null, '', '#home');
+      }
+      return;
+    }
     if (restoredResult && game.phase === 'finished') {
       showResult();
       if (result.open) restoredResult = false;
@@ -1050,7 +1120,6 @@ function handleAction(event: Event) {
   const target = (event.target as Element).closest<HTMLButtonElement>('.button[data-action]');
   if (!target || target.disabled || busy) return;
   const name = target.dataset.action!;
-  if (name === 'open-room') { rooms.show(); return; }
   if (name === 'upgrade-list' || name === 'festival-list') { showLandmarks('mine'); return; }
   if (name === 'airport-list') { showLandmarks('all'); return; }
   if (name === 'open-build') { openBuildPopup(player(game).position); return; }
@@ -1153,34 +1222,32 @@ canvas.addEventListener('webglcontextrestored', () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) three?.finish(); });
 window.addEventListener('pagehide', event => { if (!event.persisted) three?.dispose(); });
 
+function isGameRoute(route = location.hash.slice(1)) {
+  return route === 'setup' || route === 'wager' || route === 'play' || route.startsWith('play?');
+}
+
 const rooms = mountRooms(async (room, previous) => {
   if (room) clockOffset = room.serverTime - Date.now();
-  if (room && !previous) offlineGame = game;
-  if (!room && offlineGame) {
-    game = offlineGame;
-    offlineGame = null;
-    rollOutcome = '';
-    restoredResult = false;
-    autoOpenedKey = '';
-    three?.setEquipment(profile);
-    three?.setGame(game);
-  } else if (room?.game && room.revision !== previous?.revision) {
+  if (!profile || !isGameRoute()) return;
+  if (!room?.game) {
+    if (room || previous || rooms.hasSession) setPlaying(false);
+    return;
+  }
+  if (!playing || room.revision !== previous?.revision) {
     const before = previous?.game;
     if (buildDialog.open) buildDialog.close();
     if (details.open) details.close();
     if (landmarkDialog.open) landmarkDialog.close();
     if (result.open && room.game.phase !== 'finished') { restoredResult = false; result.close(); }
-    if (before && room.revision === previous.revision + 1 && room.move) {
+    if (playing && before && room.revision === previous.revision + 1 && room.move) {
       await applyTransition({ game: room.game, path: room.move.path, dice: room.move.dice }, room.move.action);
     } else {
-      game = room.game;
       autoOpenedKey = '';
       rollOutcome = '';
-      restoredResult = game.phase === 'finished' && before?.phase !== 'finished';
-      if (!before || before.phase === 'finished' && game.phase !== 'finished') three?.clearCharacterFX();
-      three?.setEquipment(null);
-      three?.setGame(game);
-      if (playing && restoredResult) { showResult(); if (result.open) restoredResult = false; }
+      restoredResult = room.game.phase === 'finished' && before?.phase !== 'finished';
+      if (!before || before.phase === 'finished' && room.game.phase !== 'finished') three?.clearCharacterFX();
+      showBoard(room.game);
+      return;
     }
   }
   render();
@@ -1188,10 +1255,7 @@ const rooms = mountRooms(async (room, previous) => {
   scheduleBot();
 });
 byId('room-open').addEventListener('click', rooms.show);
-render();
-let openSetupMode: 'normal' | 'wager' | null = null;
-byId('portal-normal').addEventListener('click', () => { openSetupMode = 'normal'; });
-byId('portal-wager').addEventListener('click', () => { openSetupMode = 'wager'; });
+drawIcons();
 function updateMatchTimer() {
   const timerEl = byId('match-timer');
   const sepEl = byId('timer-sep');
@@ -1213,7 +1277,7 @@ function updateMatchTimer() {
   if (!room && remainSec === 0 && game.phase !== 'finished' && !busy) {
     if (buildDialog.open) buildDialog.close();
     game = finishByTimeout(game);
-    store(savedGameKey, game);
+    saveOfflineGame(game);
     recordMatch();
     render();
     showResult();
@@ -1221,40 +1285,28 @@ function updateMatchTimer() {
 }
 window.setInterval(updateMatchTimer, 1000);
 updateMatchTimer();
-const portal = mountPortal(page => {
-  playing = page;
-  byId('game-layout').hidden = byId('site-header').hidden = !playing;
-  if (playing) {
-    void loadScene();
-    if (location.hash.startsWith('#play?')) {
-      openSetupMode = null;
-      rooms.show();
-    } else if (rooms.hasSession) {
-      openSetupMode = null;
-      rooms.resume();
-    } else if (openSetupMode) {
-      const wantWager = openSetupMode === 'wager';
-      openSetupMode = null;
-      opponentOptions.value = game.opponent === 'bot' ? 'bot' : String(game.players.length);
-      byId<HTMLSelectElement>('mode-options').value = game.mode;
-      byId<HTMLSelectElement>('budget-options').value = String(game.budget);
-      byId<HTMLSelectElement>('duration-options').value = String(game.duration ?? 30);
-      byId<HTMLSelectElement>('difficulty-options').value = game.botDifficulty ?? 'normal';
-      byId<HTMLSelectElement>('wager-options').value = wantWager ? String(currentWager > 0 ? currentWager : 50) : '0';
-      syncDifficultyVisibility();
-      byId('replace-save').hidden = game.phase === 'finished' || game.round === 1 && game.active === 0 && game.phase === 'roll';
-      showSkill();
-      open(setup);
-    } else if (restoredResult) { showResult(); restoredResult = false; }
+const portal = mountPortal(route => {
+  setPlaying(false);
+  document.querySelector<HTMLDialogElement>('.game-dialog[open]')?.close();
+  previousGame = null;
+  restoredResult = false;
+  if (!profile || !isGameRoute(route)) return;
+  if (rooms.hasSession || route.startsWith('play?')) {
+    if (rooms.hasSession) history.replaceState(null, '', '#play');
+    if (rooms.current?.game) showBoard(rooms.current.game);
+    if (route.startsWith('play?') || !rooms.current?.game) rooms.show();
+    else rooms.resume();
+  } else if (route === 'play' && offlineGame) {
+    restoredResult = offlineGame.phase === 'finished';
+    showBoard(offlineGame);
   } else {
-    three?.setVisible(false);
-    document.querySelector<HTMLDialogElement>('.game-dialog[open]')?.close();
+    showSetup(route === 'wager' ? currentWager || 50 : 0);
   }
-  render();
-  scheduleBot();
 }, account => {
+  const changed = profile?.name !== account?.name;
   profile = account;
+  if (changed) restoreAccountGame();
   if (phpHost && profile) recordMatch();
-  three?.setEquipment(rooms.current?.game ? null : profile);
+  if (playing) three?.setEquipment(rooms.current?.game ? null : profile);
   render();
 });

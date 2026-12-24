@@ -6,11 +6,11 @@
     <meta class="game-page__metadata" name="theme-color" content="#101a17">
     <link class="game-page__favicon" rel="icon" href="./favicon.svg" type="image/svg+xml">
     <title class="game-page__title">Hành Trình Di Sản Việt Nam</title>
-    <script type="module" crossorigin src="./assets/index-DKnakb1Q.js"></script>
+    <script type="module" crossorigin src="./assets/index-B-JmT5fD.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-Cgqr5uWT.css">
   </head>
   <body class="game-page__body">
-    <header class="site-header" id="site-header">
+    <header class="site-header" id="site-header" hidden>
       <div class="site-header__brand">
         <span class="site-header__mark" aria-hidden="true"><i class="icon" data-lucide="compass"></i></span>
         <div class="site-header__identity">
@@ -39,34 +39,36 @@
     <main class="portal" id="portal">
       <header class="portal-nav">
         <a class="portal-nav__brand" href="#home"><i class="icon" data-lucide="compass" aria-hidden="true"></i> Hành Trình Di Sản</a>
-        <nav class="portal-nav__links" aria-label="Điều hướng">
+        <nav class="portal-nav__links" id="portal-links" aria-label="Điều hướng" hidden>
           <a class="portal-nav__link" href="#equipment">Trang bị</a>
           <a class="button" id="portal-account" href="#login">Đăng nhập</a>
         </nav>
       </header>
-      <div class="portal-home" id="portal-home">
+      <div class="portal-home" id="portal-home" hidden>
       <section class="portal-hero" aria-labelledby="portal-title">
         <div class="portal-hero__copy">
           <p class="portal-hero__eyebrow">Board game Việt Nam</p>
           <h1 class="portal-hero__title" id="portal-title">Hành Trình<br class="portal-hero__break"> <span class="portal-hero__accent">Di Sản</span></h1>
           <p class="portal-hero__text">Từ vịnh Hạ Long đến đảo Phú Quốc, tung xúc xắc và xây bộ sưu tập địa danh của riêng bạn.</p>
           <div class="portal-hero__actions">
-            <a class="button button--primary" id="portal-normal" href="#play"><i class="icon" data-lucide="play" aria-hidden="true"></i> Chơi thường</a>
+            <a class="button button--primary" id="portal-normal" href="#setup"><i class="icon" data-lucide="play" aria-hidden="true"></i> Chơi thường</a>
             <a class="button" id="portal-room" href="#play?room"><i class="icon" data-lucide="users" aria-hidden="true"></i> LAN / Online</a>
+            <a class="button" id="portal-resume" href="#play" hidden>Tiếp tục ván</a>
           </div>
         </div>
       </section>
       <section class="portal-explore" aria-label="Hoạt động khác">
-        <a class="portal-explore__link" id="portal-wager" href="#play"><i class="icon portal-explore__icon" data-lucide="coins" aria-hidden="true"></i><span class="portal-explore__label">Cược xu</span><i class="icon portal-explore__arrow" data-lucide="chevron-right" aria-hidden="true"></i></a>
+        <a class="portal-explore__link" id="portal-wager" href="#wager"><i class="icon portal-explore__icon" data-lucide="coins" aria-hidden="true"></i><span class="portal-explore__label">Cược xu</span><i class="icon portal-explore__arrow" data-lucide="chevron-right" aria-hidden="true"></i></a>
         <a class="portal-explore__link" href="#equipment"><i class="icon portal-explore__icon" data-lucide="dice-5" aria-hidden="true"></i><span class="portal-explore__label">Tủ trang bị</span><i class="icon portal-explore__arrow" data-lucide="chevron-right" aria-hidden="true"></i></a>
       </section>
       </div>
+      <p class="portal-auth portal-auth__intro" id="auth-loading" role="status">Đang kiểm tra tài khoản…</p>
       <section class="portal-auth" id="portal-auth" hidden aria-labelledby="auth-title">
         <div class="portal-auth__card">
           <h1 class="portal__title" id="auth-title">Đăng nhập</h1>
           <p class="portal-auth__intro" id="auth-intro"></p>
           <form class="portal-auth__form" id="auth-form">
-            <label class="portal-auth__field" id="auth-display-field" hidden>Tên hiển thị<input class="portal-auth__input" id="auth-display" name="displayName" maxlength="32" placeholder="Ví dụ: Minh Anh" autocomplete="nickname"></label>
+            <label class="portal-auth__field" id="auth-display-field">Tên hiển thị trong game<input class="portal-auth__input" id="auth-display" name="displayName" required maxlength="32" pattern=".*\S.*" title="Nhập tên hiển thị của bạn" placeholder="Ví dụ: Minh Anh" autocomplete="nickname"></label>
             <label class="portal-auth__field">Tên tài khoản<input class="portal-auth__input" id="auth-name" name="name" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" title="Từ 3 đến 24 chữ không dấu, số hoặc dấu gạch dưới" autocomplete="username"></label>
             <label class="portal-auth__field">Mật khẩu<input class="portal-auth__input" id="auth-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></label>
             <button class="button button--primary" id="auth-submit" type="submit">Đăng nhập</button>

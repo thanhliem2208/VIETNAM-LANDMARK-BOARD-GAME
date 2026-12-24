@@ -4,9 +4,9 @@ import type { Avatar, DiceSkin, EquipmentKind, Pet, Profile } from './equipment.
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const format = new Intl.NumberFormat('vi-VN');
 
-export function mountPortal(onPage: (playing: boolean) => void, onProfile: (profile: Profile | null) => void) {
-  const portal = el('portal');
+export function mountPortal(onPage: (route: string) => void, onProfile: (profile: Profile | null) => void) {
   const form = el<HTMLFormElement>('auth-form');
+  const display = el<HTMLInputElement>('auth-display');
   const password = el<HTMLInputElement>('auth-password');
   const submit = el<HTMLButtonElement>('auth-submit');
   const switchMode = el<HTMLAnchorElement>('auth-switch');
@@ -28,8 +28,9 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   let kind: EquipmentKind = 'avatar';
   let selectedTheme = '';
   let selectedSet = '';
-  let mode = 'login';
-  let afterLogin = '#equipment';
+  let mode = 'register';
+  let afterLogin = 'home';
+  let ready = false;
   let pending = false;
   let showcaseCtrl: { dispose: () => void; roll: () => number } | undefined;
   let showcaseItem: Avatar | DiceSkin | Pet | null = null;
@@ -44,11 +45,17 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
 
   async function request<T = Profile | null>(route: string, body?: object): Promise<T> {
     const url = import.meta.env.MODE === 'byethost' ? './api/index.php?account=' + route : './api/account/' + route;
-    const response = await fetch(url, body && {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(12000),
+      ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     });
     if (!response.headers.get('content-type')?.includes('application/json')) throw Error('Máy chủ tài khoản chưa hoạt động.');
     const data = await response.json();
+    if (response.status === 401 && profile) {
+      apply(null);
+      history.replaceState(null, '', '#login');
+      navigate();
+    }
     if (!response.ok) throw Error(data.message);
     return data as T;
   }
@@ -92,7 +99,7 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     account.textContent = profile ? (profile.displayName || profile.name) : 'Đăng nhập';
     account.href = profile ? '#equipment' : '#login';
     onProfile(profile);
-    renderEquipment();
+    if (profile && activeRoute() === 'equipment') renderEquipment();
     syncShowcaseAction();
   }
 
@@ -295,31 +302,44 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     if (activeRoute() === 'equipment') void preview(items);
   }
 
+  function destination(route: string) {
+    return /^(equipment|setup|wager|play(?:\?room(?:=[A-Fa-f0-9]{8})?)?)$/.test(route) ? route : 'home';
+  }
+
   function navigate() {
+    if (!ready) return;
     let route = activeRoute();
-    if (route === 'register' || route === 'login') {
-      if (profile) { location.hash = 'equipment'; return; }
-      mode = route;
+    const [page, query] = route.split('?');
+    const authPage = page === 'register' || page === 'login';
+    el('auth-loading').hidden = true;
+    el('portal-links').hidden = !profile;
+    if (!profile) {
+      afterLogin = destination(authPage ? new URLSearchParams(query).get('next') ?? '' : route);
+      const next = afterLogin === 'home' ? '' : '?next=' + encodeURIComponent(afterLogin);
+      mode = page === 'login' ? 'login' : 'register';
+      history.replaceState(null, '', '#' + mode + next);
       const register = mode === 'register';
       if (!el('portal-auth').hidden) password.value = '';
       el('auth-display-field').hidden = !register;
-      el<HTMLInputElement>('auth-display').required = register;
-      el('auth-title').textContent = submit.textContent = register ? 'Đăng ký' : 'Đăng nhập';
-      el('auth-intro').textContent = register ? 'Nhận 4 nhân vật, xúc xắc cơ bản và ' + welcomeCoins + ' Xu Di Sản.' : 'Mở lại tủ trang bị và ví Xu Di Sản của bạn.';
-      switchMode.href = register ? '#login' : '#register';
+      display.disabled = !register;
+      el('auth-title').textContent = register ? 'Tạo tài khoản' : 'Đăng nhập';
+      submit.textContent = register ? 'Tạo tài khoản' : 'Đăng nhập';
+      el('auth-intro').textContent = register ? 'Đặt tên để bạn bè nhận ra bạn trong game. Bạn nhận được ' + welcomeCoins + ' Xu Di Sản khi đăng ký.' : 'Đăng nhập để tiếp tục hành trình của bạn.';
+      switchMode.href = (register ? '#login' : '#register') + next;
       switchMode.textContent = register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký';
       password.autocomplete = register ? 'new-password' : 'current-password';
       route = 'auth';
+    } else if (authPage || route === 'auth') {
+      route = destination(new URLSearchParams(query).get('next') ?? '');
+      history.replaceState(null, '', '#' + route);
     }
-    const playing = route === 'play' || route.startsWith('play?');
-    portal.hidden = playing;
-    el('portal-home').hidden = playing || route === 'auth' || route === 'equipment';
+    el('portal-home').hidden = route === 'auth' || route === 'equipment';
     el('portal-auth').hidden = route !== 'auth';
     el('portal-equipment').hidden = route !== 'equipment';
-    if (playing && showcaseDialog.open) showcaseDialog.close();
+    if (route !== 'equipment' && showcaseDialog.open) showcaseDialog.close();
     if (route === 'equipment') renderEquipment();
     message('');
-    onPage(playing);
+    onPage(route);
     window.scrollTo(0, 0);
   }
 
@@ -327,18 +347,27 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     if (pending) return;
     pending = control.disabled = true;
     message('');
-    try { apply(await request(route, data)); }
+    try {
+      apply(await request(route, data));
+      if (route === 'logout') {
+        history.replaceState(null, '', '#login');
+        navigate();
+      }
+    }
     catch (error) { message(error instanceof Error ? error.message : 'Không thể kết nối máy chủ.'); }
     finally { pending = control.disabled = false; syncShowcaseAction(); }
   }
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!ready || pending || profile) return;
+    display.value = display.value.trim();
     const data = Object.fromEntries(new FormData(form));
     await update(submit, mode, data);
     if (profile) {
       form.reset();
-      location.hash = afterLogin;
+      history.replaceState(null, '', '#' + afterLogin);
+      navigate();
     }
   });
   wallet.addEventListener('click', event => {
@@ -353,7 +382,7 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     }
     const button = (event.target as Element).closest<HTMLButtonElement>('.equipment-card__action');
     if (!button) return;
-    if (!profile) { afterLogin = '#equipment'; location.hash = 'login'; return; }
+    if (!profile) return;
     const id = button.dataset.item!;
     const targetItem = [...avatars, ...diceSkins, ...pets].find(entry => entry.id === id);
     const targetKind = targetItem ? kindOf(targetItem) : kind;
@@ -361,12 +390,7 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
   });
   showcaseAction.addEventListener('click', () => {
     if (!showcaseItem || showcaseAction.disabled) return;
-    if (!profile) {
-      showcaseDialog.close();
-      afterLogin = '#equipment';
-      location.hash = 'login';
-      return;
-    }
+    if (!profile) return;
     const itemKind = kindOf(showcaseItem);
     void update(showcaseAction, profile.owned.includes(showcaseItem.id) ? 'equip' : 'buy', { kind: itemKind, id: showcaseItem.id });
   });
@@ -419,8 +443,15 @@ export function mountPortal(onPage: (playing: boolean) => void, onProfile: (prof
     const amount = Number((event as CustomEvent<{ amount?: number }>).detail?.amount ?? 0);
     if (amount > 0) void request('wager', { amount }).then(apply).catch(err => message(err instanceof Error ? err.message : 'Không đủ xu cược.'));
   });
-  navigate();
-  void request('profile').then(apply).catch(() => {});
+  void request('profile').then(value => {
+    ready = true;
+    apply(value);
+    navigate();
+  }).catch(error => {
+    ready = true;
+    navigate();
+    message(error instanceof Error ? error.message : 'Không thể kết nối máy chủ tài khoản.');
+  });
   return {
     async beginMatch(amount: number, ticket: string) {
       const match = await request<{ ticket: string; profile: Profile }>('begin', { amount, ticket });

@@ -21,7 +21,9 @@ async function request(scope, route, { body, token, code, status = 200 } = {}) {
 }
 
 assert.equal(await request('account', 'profile'), null);
+await request('room', 'create', { body: {}, status: 401 });
 const login = { name: 'test_' + randomBytes(6).toString('hex'), password: randomBytes(18).toString('hex') };
+await request('account', 'register', { body: { ...login, displayName: '   ' }, status: 400 });
 const registered = await request('account', 'register', { body: { ...login, displayName: 'Người chơi thử' } });
 assert.equal(registered.coins, 300);
 assert.equal(registered.displayName, 'Người chơi thử');
@@ -42,6 +44,8 @@ await request('account', 'claim', { body: { id: 'first_win' }, status: 409 });
 const host = await request('room', 'create', { body: { capacity: 2, mode: 'quick', budget: 2, duration: 30, tour: true } });
 const code = host.room.code;
 const guest = await request('room', 'join', { body: { code } });
+assert.deepEqual(guest.room.names, ['Người chơi thử', 'Người chơi thử']);
+assert(!Object.hasOwn(guest.room, 'accounts'));
 await request('room', 'start', { body: { code }, token: guest.token, status: 403 });
 const started = await request('room', 'start', { body: { code }, token: host.token });
 assert.equal(started.room.game.players.length, 2);

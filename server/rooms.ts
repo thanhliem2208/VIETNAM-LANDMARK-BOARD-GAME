@@ -1,17 +1,17 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Plugin } from 'vite';
 import { board, budgetTiers, durationTiers, modes } from '../src/data.ts';
 import { act, finishByTimeout, newGame, playerCounts, skipTimedTurn, withdrawPlayer } from '../src/game.ts';
 import type { Action, Game, Mode } from '../src/game.ts';
 
 export type RoomView = {
   code: string; seat: number; host: number; capacity: number; seats: number[]; revision: number;
-  game: Game | null; turnEndsAt: number; serverTime: number;
+  game: Game | null; turnEndsAt: number; serverTime: number; names: (string | null)[];
   move: { action: Action; path: number[]; dice: number } | null;
 };
-type Room = Omit<RoomView, 'seat' | 'seats' | 'serverTime'> & {
-  members: (string | null)[]; expiresAt: number; makeGame: () => Game;
+type RoomPlayer = { id: number; displayName: string };
+type Room = Omit<RoomView, 'seat' | 'seats' | 'serverTime' | 'names'> & {
+  members: (RoomPlayer & { token: string } | null)[]; expiresAt: number; makeGame: () => Game;
 };
 const turnTime = 90_000;
 const roomLifetime = 4 * 60 * 60_000;
@@ -46,10 +46,9 @@ export function createRoomMiddleware(clock = Date.now) {
     if (room.game.endsAt && now >= room.game.endsAt) nextState(room, finishByTimeout(room.game), 0);
     else if (now >= room.turnEndsAt) nextState(room, skipTimedTurn(room.game), now + turnTime);
   };
-  return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+  return async (req: IncomingMessage, res: ServerResponse, account: RoomPlayer) => {
     const path = req.url?.split('?')[0];
-    if (!path?.startsWith('/api/room/')) return next();
-    const route = path.slice('/api/room/'.length);
+    const route = path?.slice('/api/room/'.length);
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
@@ -78,7 +77,8 @@ export function createRoomMiddleware(clock = Date.now) {
     const sendRoom = (room: Room, seat: number, token?: string) => {
       const { code, host, capacity, revision, game, turnEndsAt, move } = room;
       const seats = room.members.flatMap((member, index) => member ? [index] : []);
-      send(200, { room: { code, host, capacity, revision, game, turnEndsAt, move, seat, seats, serverTime: now } satisfies RoomView, token });
+      const names = room.members.map(member => member?.displayName ?? null);
+      send(200, { room: { code, host, capacity, revision, game, turnEndsAt, move, seat, seats, names, serverTime: now } satisfies RoomView, token });
     };
     if (route === 'create') {
       for (const [code, room] of rooms) if (room.expiresAt <= now) rooms.delete(code);
@@ -93,8 +93,8 @@ export function createRoomMiddleware(clock = Date.now) {
       let code = randomBytes(4).toString('hex').toUpperCase();
       while (rooms.has(code)) code = randomBytes(4).toString('hex').toUpperCase();
       const token = randomBytes(24).toString('hex');
-      const members = Array<string | null>(capacity).fill(null);
-      members[0] = token;
+      const members: Room['members'] = Array(capacity).fill(null);
+      members[0] = { ...account, token };
       const room: Room = { code, host: 0, capacity, members, expiresAt: now + roomLifetime, revision: 0, game: null, turnEndsAt: 0, move: null,
         makeGame: () => newGame(mode, 'local', role, capacity, tour, budget, 'normal', duration) };
       rooms.set(code, room);
@@ -107,12 +107,13 @@ export function createRoomMiddleware(clock = Date.now) {
       const seat = room.members.indexOf(null);
       if (room.game && room.game.phase !== 'finished' || seat === -1) return fail(409, 'Phòng đã đủ người hoặc ván đã bắt đầu.');
       const token = randomBytes(24).toString('hex');
-      room.members[seat] = token;
+      room.members[seat] = { ...account, token };
       room.revision++;
       return sendRoom(room, seat, token);
     }
     const token = req.headers.authorization?.slice(7);
-    const seat = req.headers.authorization?.startsWith('Bearer ') && token && tokenPattern.test(token) ? room.members.indexOf(token) : -1;
+    const seat = req.headers.authorization?.startsWith('Bearer ') && token && tokenPattern.test(token)
+      ? room.members.findIndex(member => member?.token === token && member.id === account.id) : -1;
     if (seat < 0) return fail(401, 'Bạn chưa có chỗ trong phòng.');
     tick(room, now);
     if (isStatus) return sendRoom(room, seat);
@@ -147,14 +148,5 @@ export function createRoomMiddleware(clock = Date.now) {
     const changedTurn = step.game.active !== room.game.active || step.game.round !== room.game.round;
     nextState(room, step.game, changedTurn ? now + turnTime : room.turnEndsAt, { action, path: step.path, dice: step.dice });
     return sendRoom(room, seat);
-  };
-}
-
-export function multiplayer(): Plugin {
-  const middleware = createRoomMiddleware();
-  return {
-    name: 'heritage-multiplayer',
-    configureServer(server) { server.middlewares.use((req, res, next) => void middleware(req, res, next)); },
-    configurePreviewServer(server) { server.middlewares.use((req, res, next) => void middleware(req, res, next)); },
   };
 }

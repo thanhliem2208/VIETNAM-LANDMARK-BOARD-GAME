@@ -1,7 +1,6 @@
 import type { RoomView } from '../server/rooms.ts';
 import type { Action } from './game.ts';
 
-const sessionKey = 'heritage-room';
 const codePattern = /^[A-F0-9]{8}$/;
 type Session = { code: string; token: string };
 
@@ -16,10 +15,7 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
   let pending = false;
   let poll: Promise<void> | undefined;
   let connectionError = '';
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as Session | null;
-    if (stored && codePattern.test(stored.code) && /^[a-f0-9]{48}$/.test(stored.token)) session = stored;
-  } catch {}
+  let sessionKey = '';
 
   for (const field of ['mode', 'budget', 'duration']) get(field).innerHTML = document.getElementById(field + '-options')!.innerHTML;
   get<HTMLSelectElement>('budget').value = '2';
@@ -48,7 +44,8 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     get('seats').replaceChildren(...Array.from({ length: room?.capacity ?? 0 }, (_, seat) => {
       const item = document.createElement('li');
       item.className = 'room-dialog__seat';
-      item.textContent = room?.seats.includes(seat) ? 'Người chơi ' + (seat + 1) + (seat === room.seat ? ' (Bạn)' : '') + (seat === room.host ? ' · Chủ phòng' : '') : room?.game?.players[seat].withdrawn ? 'Người chơi ' + (seat + 1) + ' · Đã rút lui' : 'Đang chờ người chơi';
+      const name = room?.names[seat] ?? 'Người chơi ' + (seat + 1);
+      item.textContent = room?.seats.includes(seat) ? name + (seat === room.seat ? ' (Bạn)' : '') + (seat === room.host ? ' · Chủ phòng' : '') : room?.game?.players[seat].withdrawn ? name + ' · Đã rút lui' : 'Đang chờ người chơi';
       return item;
     }));
   };
@@ -67,16 +64,19 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(session ? { [php ? 'X-Room-Token' : 'Authorization']: php ? session.token : 'Bearer ' + session.token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    const data = await response.json() as { message?: string; room?: RoomView; token?: string };
+    const data = await response.json() as { message?: string; room?: RoomView; token?: string; loginRequired?: boolean };
+    if (data.loginRequired) location.reload();
     if (!response.ok) throw Object.assign(new Error(data.message ?? 'Không thể kết nối phòng.'), { status: response.status });
     return data;
   };
   const run = async (route: string, body?: object) => {
-    if (pending) return;
+    if (pending || !sessionKey) return;
+    const key = sessionKey;
     pending = true;
     renderRoom();
     try {
       const data = await request(route, body);
+      if (key !== sessionKey || data.loginRequired) return;
       if (data.room && data.token) {
         save({ code: data.room.code, token: data.token });
         removeInvite();
@@ -90,6 +90,7 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
         await apply(null);
       } else if (data.room && (data.room.revision !== room?.revision || reconnected)) await apply(data.room);
     } catch (error) {
+      if (key !== sessionKey) return;
       const statusCode = (error as { status?: number }).status;
       if (session && (statusCode === 401 || statusCode === 404)) {
         save(null);
@@ -137,6 +138,18 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
   };
   window.setInterval(() => { if (!document.hidden && location.hash.startsWith('#play')) refresh(); }, 1200);
   return {
+    setAccount(name?: string) {
+      sessionKey = name ? 'heritage-room:' + name : '';
+      session = null;
+      room = null;
+      connectionError = '';
+      codeInput.value = status.textContent = '';
+      if (!name) return;
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as Session | null;
+        if (stored && codePattern.test(stored.code) && /^[a-f0-9]{48}$/.test(stored.token)) session = stored;
+      } catch {}
+    },
     get current() { return room; },
     get hasSession() { return Boolean(session); },
     get connected() { return !connectionError; },

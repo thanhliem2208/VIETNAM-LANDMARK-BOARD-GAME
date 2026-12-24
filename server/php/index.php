@@ -69,12 +69,18 @@ try {
         PDO::ATTR_PERSISTENT => true,
     ]);
     $catalog = require __DIR__ . '/catalog.php';
+    require __DIR__ . '/accounts.php';
     if ($scope === 'room') {
+        $account = query($db, 'SELECT a.id, a.display_name, a.name FROM heritage_sessions s JOIN heritage_accounts a ON a.id = s.account_id WHERE s.token = ? AND s.expires > ?', [accountSession(), time()])->fetch();
+        if (!$account) {
+            http_response_code(401);
+            echo json(['loginRequired' => true, 'message' => 'Bạn cần đăng nhập.']);
+            exit;
+        }
         require __DIR__ . '/game.php';
         require __DIR__ . '/rooms.php';
-        $result = roomRequest($db, $route, $data, $catalog);
+        $result = roomRequest($db, $route, $data, $catalog, $account);
     } else {
-        require __DIR__ . '/accounts.php';
         $result = accountRequest($db, $route, $data, $catalog);
     }
     echo json($result);

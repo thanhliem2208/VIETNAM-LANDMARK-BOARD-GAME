@@ -22,10 +22,14 @@ test('accounts grant 300 starter coins, +10 daily, achievements and wager matche
   try {
     assert.equal(await (await request('profile')).json(), null);
     const credentials = { name: 'tester', password: 'heritage123' };
-    const registration = await request('register', credentials);
+    assert.equal((await request('register', credentials)).status, 400);
+    assert.equal((await request('register', { ...credentials, displayName: '    ' })).status, 400);
+    assert.equal((await request('register', { ...credentials, displayName: 'a'.repeat(33) })).status, 400);
+    const registration = await request('register', { ...credentials, displayName: '  Minh Ánh  ' });
     assert.equal(registration.status, 200);
     cookie = registration.headers.get('set-cookie')!.split(';')[0];
     const profile = await registration.json();
+    assert.equal(profile.displayName, 'Minh Ánh');
     assert.equal(profile.coins, 300);
     assert.deepEqual(profile.owned, ['scout', 'guide', 'fox', 'rabbit', 'ivory', 'pet_pup']);
     assert.equal(profile.pet, 'pet_pup');
@@ -51,6 +55,7 @@ test('accounts grant 300 starter coins, +10 daily, achievements and wager matche
     const login = await request('login', credentials);
     assert.equal(login.status, 200);
     const saved = await login.json();
+    assert.equal(saved.displayName, 'Minh Ánh');
     assert.equal(saved.dice, 'lacquer');
     assert.equal(saved.coins, 130);
   } finally {
