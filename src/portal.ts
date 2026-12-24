@@ -34,8 +34,6 @@ export function mountPortal(onPage: (route: string) => void, onProfile: (profile
   let pending = false;
   let showcaseCtrl: { dispose: () => void; roll: () => number } | undefined;
   let showcaseItem: Avatar | DiceSkin | Pet | null = null;
-  let previewObserver: IntersectionObserver | undefined;
-  let previewRequest = 0;
   const activeRoute = () => location.hash.slice(1);
   const message = (content: string) => { notice.textContent = content; };
 
@@ -101,41 +99,6 @@ export function mountPortal(onPage: (route: string) => void, onProfile: (profile
     onProfile(profile);
     if (profile && activeRoute() === 'equipment') renderEquipment();
     syncShowcaseAction();
-  }
-
-  async function preview(root: HTMLElement) {
-    const requestId = ++previewRequest;
-    previewObserver?.disconnect();
-    previewObserver = undefined;
-    const images = root.querySelectorAll<HTMLImageElement>('.equipment-card__image');
-    if (!images.length) {
-      previewObserver = undefined;
-      return;
-    }
-    try {
-      const { equipmentPreview } = await import('./previews.ts');
-      if (requestId !== previewRequest) return;
-      const load = (image: HTMLImageElement) => {
-        if (!image.isConnected || image.hasAttribute('src') || image.dataset.loading === 'true') return;
-        const item = [...avatars, ...diceSkins, ...pets].find(entry => entry.id === image.dataset.item);
-        if (!item) return;
-        image.dataset.loading = 'true';
-        image.src = equipmentPreview(item);
-        image.hidden = false;
-      };
-      if ('IntersectionObserver' in window) {
-        previewObserver = new IntersectionObserver(entries => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting || !(entry.target instanceof HTMLImageElement)) continue;
-            previewObserver?.unobserve(entry.target);
-            load(entry.target);
-          }
-        }, { rootMargin: '300px' });
-        for (const image of images) previewObserver.observe(image);
-      } else {
-        for (const image of images) load(image);
-      }
-    } catch {}
   }
 
   async function openShowcase(id: string) {
@@ -238,7 +201,7 @@ export function mountPortal(onPage: (route: string) => void, onProfile: (profile
         + '<span class="equipment-card__pedestal" aria-hidden="true"></span>'
         + '<span class="equipment-card__rank">' + ranks[item.rank] + '</span>'
         + (state.equipped ? '<span class="equipment-card__status">Đang dùng</span>' : '')
-        + '<img class="equipment-card__image" data-item="' + item.id + '" alt="" hidden>'
+        + '<img class="equipment-card__image" src="./assets/equipment/' + item.id + '.webp" width="260" height="220" loading="lazy" decoding="async" alt="">'
         + '<span class="equipment-card__inspect" aria-hidden="true">360°</span>'
         + '</button>'
         + '<div class="equipment-card__info">'
@@ -299,7 +262,6 @@ export function mountPortal(onPage: (route: string) => void, onProfile: (profile
         .sort(byTier);
       items.innerHTML = list.map(renderCard).join('');
     }
-    if (activeRoute() === 'equipment') void preview(items);
   }
 
   function destination(route: string) {

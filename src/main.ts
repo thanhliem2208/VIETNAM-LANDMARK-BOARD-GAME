@@ -118,21 +118,6 @@ function restoreAccountGame() {
 }
 let clockOffset = 0;
 const canControl = (): boolean => rooms.hasSession ? Boolean(rooms.current?.game && rooms.current.seat === game.active && rooms.connected) : !isBotTurn(game);
-let avatarThumbs: Record<string, string> = {};
-const loadingThumbs = new Set<string>();
-
-function ensureAvatarThumb(avatarId: string) {
-  if (avatarThumbs[avatarId] || loadingThumbs.has(avatarId)) return;
-  const item = avatars.find(entry => entry.id === avatarId);
-  if (!item) return;
-  loadingThumbs.add(avatarId);
-  void import('./previews.ts').then(({ equipmentPreview }) => {
-    avatarThumbs[avatarId] = equipmentPreview(item);
-    loadingThumbs.delete(avatarId);
-    render();
-  }).catch(() => { loadingThumbs.delete(avatarId); });
-}
-
 function defaultAvatarId(slot: number, role: 0 | 1) {
   if (slot >= 2) return slot === 2 ? 'fox' : 'rabbit';
   return role === 0 ? 'scout' : 'guide';
@@ -481,8 +466,7 @@ function render() {
     const look = index === 0 && !room
       ? avatars.find(entry => entry.id === profile?.avatar) ?? avatars.find(entry => entry.id === defaultAvatarId(index, role))
       : avatars.find(entry => entry.id === defaultAvatarId(index, role));
-    if (look) ensureAvatarThumb(look.id);
-    const thumb = look ? avatarThumbs[look.id] : '';
+    const thumb = look ? './assets/equipment/' + look.id + '.webp' : '';
     const avatarMarkup = thumb
       ? '<div class="player-corner__avatar player-corner__avatar--model"><img class="player-corner__thumb" src="' + thumb + '" alt=""></div>'
       : '<div class="player-corner__avatar">' + icon(index === 1 && game.opponent === 'bot' ? 'bot' : 'user-round') + '</div>';
