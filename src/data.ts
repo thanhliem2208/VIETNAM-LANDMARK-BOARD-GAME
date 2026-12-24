@@ -175,7 +175,7 @@ export function boardPosition(index: number) {
 
 export const tileName = (tile: Tile) => tile.kind === 'landmark' ? tile.landmark.name : tile.name;
 
-export type CardEntry = { deck: 'chance' | 'chest'; name: string; description: string; gold?: number; fame?: number; goal?: number; jail?: true };
+export type CardEntry = { deck: 'chance' | 'chest'; name: string; description: string; gold?: number; fame?: number; goal?: number; jail?: true; jailCard?: true };
 
 export const cards: readonly CardEntry[] = [
   { deck: 'chance', name: 'Cơ hội · Du lịch bội thu', description: 'Nhận 150 vàng.', gold: 150 },
@@ -184,6 +184,7 @@ export const cards: readonly CardEntry[] = [
   { deck: 'chance', name: 'Cơ hội · Đêm hội cung đình', description: 'Tiến đến Cố đô Huế và xử lý ô.', goal: 24 },
   { deck: 'chance', name: 'Cơ hội · Vi phạm nội quy', description: 'Đi thẳng vào Nhà tù.', jail: true },
   { deck: 'chance', name: 'Cơ hội · Vé ưu đãi', description: 'Nhận 80 vàng.', gold: 80 },
+  { deck: 'chance', name: 'Cơ hội · Thẻ ra tù miễn phí', description: 'Giữ lại để thoát khỏi Nhà tù bất cứ lúc nào.', jailCard: true },
   { deck: 'chest', name: 'Khí vận · Quỹ cộng đồng', description: 'Nhận 160 vàng.', gold: 160 },
   { deck: 'chest', name: 'Khí vận · Mưa lớn', description: 'Trả 90 vàng để sửa thiết bị.', gold: -90 },
   { deck: 'chest', name: 'Khí vận · Bảo trì tuyến đường', description: 'Đóng 110 vàng.', gold: -110 },

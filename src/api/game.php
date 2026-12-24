@@ -96,6 +96,7 @@ function nextTurn(array $rules, array &$game): void
     }
     $game['phase'] = 'roll';
     $game['dice'] = 0;
+    unset($game['dicePair']);
     $game['upgraded'] = false;
     $game['lastCard'] = null;
 }
@@ -210,6 +211,9 @@ function gameCard(array $rules, array &$game, array &$path, string $kind, callab
         $path[] = $player['position'] = $rules['jailTile'];
         $player['jailed'] = 1;
         gameLog($game, 'Người chơi ' . ($game['active'] + 1) . ' bị đưa vào Nhà tù!');
+    } elseif (!empty($card['jailCard'])) {
+        $player['jailCards'] = ($player['jailCards'] ?? 0) + 1;
+        gameLog($game, 'Người chơi ' . ($game['active'] + 1) . ' nhận được 1 Thẻ ra tù miễn phí!');
     } elseif (isset($card['goal'])) {
         $count = count($rules['board']);
         movePlayer($rules, $game, $path, ($card['goal'] - $player['position'] + $count) % $count);
@@ -306,17 +310,42 @@ function gameAction(array $rules, array &$game, array $action, ?callable $choose
     $dice = 0;
     switch ($action['type']) {
         case 'roll':
-            $bail = scaled($rules, $game, 100);
-            if ($phase !== 'roll' || (!empty($player['jailed']) && $player['gold'] < $bail)) return null;
-            $dice = $game['dice'] = 1 + $choose(6);
+            if ($phase !== 'roll') return null;
+            $die1 = 1 + $choose(6);
+            $die2 = 1 + $choose(6);
+            $dice = $game['dice'] = $die1 + $die2;
+            $game['dicePair'] = [$die1, $die2];
             if (!empty($player['jailed'])) {
-                chargeGold($rules, $game, $bail);
-                unset($player['jailed']);
-                gameLog($game, $name . ' đóng ' . goldText($bail) . ' để ra tù.', 'money');
+                if ($die1 === $die2) {
+                    unset($player['jailed']);
+                    gameLog($game, $name . ' tung đôi ' . $die1 . '-' . $die2 . ', được ra tù!');
+                    movePlayer($rules, $game, $path, $dice);
+                    gameLog($game, $name . ' tiến ' . $dice . ' bước đến ' . tileLabel($rules['board'][$player['position']]) . '.', 'turn');
+                    settleTile($rules, $game, $path, $choose);
+                } else {
+                    gameLog($game, $name . ' tung ' . $die1 . ' và ' . $die2 . ' (không trùng), tiếp tục ở trong Nhà tù.');
+                    nextTurn($rules, $game);
+                }
+                break;
             }
             movePlayer($rules, $game, $path, $dice);
-            gameLog($game, $name . ' tung ' . $dice . ', đến ' . tileLabel($rules['board'][$player['position']]) . '.', 'turn');
+            gameLog($game, $name . ' tung ' . $die1 . ' + ' . $die2 . ' = ' . $dice . ', đến ' . tileLabel($rules['board'][$player['position']]) . '.', 'turn');
             settleTile($rules, $game, $path, $choose);
+            break;
+        case 'pay-bail':
+            $bail = scaled($rules, $game, 100);
+            if ($phase !== 'roll' || empty($player['jailed']) || $player['gold'] < $bail) return null;
+            chargeGold($rules, $game, $bail);
+            unset($player['jailed']);
+            gameLog($game, $name . ' đóng ' . goldText($bail) . ' để ra tù.', 'money');
+            break;
+        case 'use-jail-card':
+            if ($phase !== 'roll' || empty($player['jailed']) || empty($player['jailCards'])) return null;
+            $left = $player['jailCards'] - 1;
+            if ($left > 0) $player['jailCards'] = $left;
+            else unset($player['jailCards']);
+            unset($player['jailed']);
+            gameLog($game, $name . ' dùng Thẻ ra tù miễn phí!');
             break;
         case 'wait-jail':
             if ($phase !== 'roll' || empty($player['jailed'])) return null;

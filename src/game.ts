@@ -12,7 +12,7 @@ export const botDifficulties = {
 } as const;
 export const playerCounts = [2, 3, 4] as const;
 export type PlayerCount = typeof playerCounts[number];
-type Player = { gold: number; debt: number; fame: number; position: number; visited: number[]; skill: boolean; jailed?: number; eliminated?: true; withdrawn?: true };
+type Player = { gold: number; debt: number; fame: number; position: number; visited: number[]; skill: boolean; jailed?: number; jailCards?: number; eliminated?: true; withdrawn?: true };
 type Property = { owner: number; level: number };
 type Phase = 'roll' | 'buy' | 'takeover' | 'festival' | 'airport' | 'manage' | 'finished';
 export type Log = { text: string; kind: 'turn' | 'money' | 'event' };
@@ -33,13 +33,14 @@ export type Game = {
   round: number;
   phase: Phase;
   dice: number;
+  dicePair?: [number, number];
   upgraded: boolean;
   deck: number[];
   lastCard: number | null;
   log: Log[];
 };
-export type Action = { type: 'roll' | 'takeover' | 'pass' | 'end' | 'wait-jail' } | { type: 'buy'; level?: number } | { type: 'upgrade' | 'festival' | 'fly'; tile: number };
-export type Transition = { game: Game; path: number[]; dice: number };
+export type Action = { type: 'roll' | 'takeover' | 'pass' | 'end' | 'wait-jail' | 'pay-bail' | 'use-jail-card' } | { type: 'buy'; level?: number } | { type: 'upgrade' | 'festival' | 'fly'; tile: number };
+export type Transition = { game: Game; path: number[]; dice: number; dicePair?: [number, number] };
 
 const missionFame = 3;
 const fameValue = 75;
@@ -270,6 +271,7 @@ function endTurn(game: Game) {
   }
   game.phase = 'roll';
   game.dice = 0;
+  delete game.dicePair;
   game.upgraded = false;
   game.lastCard = null;
 }
@@ -367,6 +369,9 @@ function drawCard(game: Game, deckType: 'chance' | 'chest', choose: (limit: numb
   }
   if (card.jail) {
     sendToJail(game, path);
+  } else if (card.jailCard) {
+    traveler.jailCards = (traveler.jailCards ?? 0) + 1;
+    record(game, playerName(game, game.active) + ' nhận được 1 Thẻ ra tù miễn phí!', 'event');
   } else if (card.goal !== undefined) {
     const index = traveler.position;
     move(game, (card.goal - index + tileCount) % tileCount, path);
@@ -431,7 +436,9 @@ function settle(game: Game, path: number[], choose: (limit: number) => number) {
 export function act(current: Game, action: Action, random = Math.random, diceRank = 0): Transition | null {
   const index = player(current).position;
   const takeover = current.phase === 'takeover' ? takeoverPrice(current) : undefined;
-  if (action.type === 'roll' && (current.phase !== 'roll' || player(current).jailed && player(current).gold < bailPrice(current)) ||
+  if (action.type === 'roll' && current.phase !== 'roll' ||
+      action.type === 'pay-bail' && (current.phase !== 'roll' || !player(current).jailed || player(current).gold < bailPrice(current)) ||
+      action.type === 'use-jail-card' && (current.phase !== 'roll' || !player(current).jailed || !(player(current).jailCards ?? 0)) ||
       action.type === 'wait-jail' && (current.phase !== 'roll' || !player(current).jailed) ||
       action.type === 'buy' && !canBuy(current, action.level ?? 0) ||
       action.type === 'takeover' && (takeover === undefined || player(current).gold < takeover) ||
@@ -446,6 +453,7 @@ export function act(current: Game, action: Action, random = Math.random, diceRan
   const name = playerName(game, game.active);
   const path: number[] = [];
   let dice = 0;
+  let dicePair: [number, number] | undefined;
   switch (action.type) {
     case 'roll': {
       const choose = (limit: number) => {
@@ -453,21 +461,48 @@ export function act(current: Game, action: Action, random = Math.random, diceRan
         if (!Number.isFinite(value) || value < 0 || value >= 1) throw new RangeError('Invalid random value');
         return Math.floor(value * limit);
       };
-      dice = diceRank > 0 ? rollDieByRank(diceRank, () => {
+      const rollSingle = () => diceRank > 0 ? rollDieByRank(diceRank, () => {
         const value = random();
         if (!Number.isFinite(value) || value < 0 || value >= 1) throw new RangeError('Invalid random value');
         return value;
       }) : 1 + choose(6);
+      const die1 = rollSingle();
+      const die2 = rollSingle();
+      dice = die1 + die2;
+      dicePair = [die1, die2];
       game.dice = dice;
+      game.dicePair = dicePair;
       if (traveler.jailed) {
-        const fine = bailPrice(game);
-        charge(game, fine);
-        delete traveler.jailed;
-        record(game, name + ' đóng ' + fine.toLocaleString('vi-VN') + 'đ để ra tù.', 'money');
+        if (die1 === die2) {
+          delete traveler.jailed;
+          record(game, name + ' tung đôi ' + die1 + '-' + die2 + ', được ra tù!', 'event');
+          move(game, dice, path);
+          record(game, name + ' tiến ' + dice + ' bước đến ' + tileName(board[traveler.position]) + '.');
+          settle(game, path, choose);
+        } else {
+          record(game, name + ' tung ' + die1 + ' và ' + die2 + ' (không trùng), tiếp tục ở trong Nhà tù.', 'event');
+          endTurn(game);
+        }
+        break;
       }
       move(game, dice, path);
-      record(game, name + ' tung ' + dice + ', đến ' + tileName(board[traveler.position]) + '.');
+      record(game, name + ' tung ' + die1 + ' + ' + die2 + ' = ' + dice + ', đến ' + tileName(board[traveler.position]) + '.');
       settle(game, path, choose);
+      break;
+    }
+    case 'pay-bail': {
+      const fine = bailPrice(game);
+      charge(game, fine);
+      delete traveler.jailed;
+      record(game, name + ' đóng ' + fine.toLocaleString('vi-VN') + 'đ để ra tù.', 'money');
+      break;
+    }
+    case 'use-jail-card': {
+      const left = (traveler.jailCards ?? 0) - 1;
+      if (left > 0) traveler.jailCards = left;
+      else delete traveler.jailCards;
+      delete traveler.jailed;
+      record(game, name + ' dùng Thẻ ra tù miễn phí!', 'event');
       break;
     }
     case 'wait-jail':
@@ -542,7 +577,7 @@ export function act(current: Game, action: Action, random = Math.random, diceRan
     default:
       return null;
   }
-  return { game, path, dice };
+  return { game, path, dice, ...(dicePair ? { dicePair } : {}) };
 }
 
 export function finishByTimeout(current: Game): Game {
@@ -555,7 +590,14 @@ export function finishByTimeout(current: Game): Game {
 }
 
 export function botAction(game: Game): Action {
-  if (game.phase === 'roll') return { type: player(game).jailed && player(game).gold < bailPrice(game) ? 'wait-jail' : 'roll' };
+  if (game.phase === 'roll') {
+    const traveler = player(game);
+    if (traveler.jailed) {
+      if ((traveler.jailCards ?? 0) > 0) return { type: 'use-jail-card' };
+      if (traveler.gold >= bailPrice(game) * 2) return { type: 'pay-bail' };
+    }
+    return { type: 'roll' };
+  }
   const wallet = player(game).gold;
   const diff: BotDifficulty = game.botDifficulty ?? 'normal';
   const buyReserve = diff === 'easy' ? 450 : diff === 'hard' ? 40 : 160;
@@ -649,13 +691,15 @@ export function restoreGame(raw: string): Game | undefined {
         (saved.tourRules !== undefined && saved.tourRules !== true) ||
         !playerCounts.some(size => size === count) || (saved.opponent === 'bot' && count !== 2) ||
         !integer(saved.playerCharacter, 0, 1) || !integer(saved.active, 0, count - 1) || !integer(saved.round, 1, 1000) ||
-        !['roll', 'buy', 'takeover', 'festival', 'airport', 'manage', 'finished'].includes(saved.phase) || !integer(saved.dice, 0, 6) || typeof saved.upgraded !== 'boolean' ||
+        !['roll', 'buy', 'takeover', 'festival', 'airport', 'manage', 'finished'].includes(saved.phase) || !integer(saved.dice, 0, 12) || typeof saved.upgraded !== 'boolean' ||
+        (saved.dicePair !== undefined && (!Array.isArray(saved.dicePair) || saved.dicePair.length !== 2 || !integer(saved.dicePair[0], 1, 6) || !integer(saved.dicePair[1], 1, 6))) ||
         (saved.festivalTile !== undefined && saved.festivalTile !== null && !landmarkIndex(saved.festivalTile)) ||
         (saved.lastCard !== null && !integer(saved.lastCard, 0, cards.length - 1)) ||
         !Array.isArray(saved.deck) || !unique(saved.deck) || !saved.deck.every(card => integer(card, 0, cards.length - 1)) ||
         !saved.players.every(traveler =>
           traveler && integer(traveler.gold, 0) && integer(traveler.debt, 0) && integer(traveler.fame, 0) &&
           (traveler.jailed === undefined || integer(traveler.jailed, 1, 3)) &&
+          (traveler.jailCards === undefined || integer(traveler.jailCards, 0, 10)) &&
           (traveler.withdrawn === undefined || traveler.withdrawn === true && traveler.eliminated === true && saved.opponent === 'local') &&
           (traveler.eliminated === undefined || traveler.eliminated === true && (traveler.withdrawn || saved.mode === 'elimination' && traveler.gold === 0)) &&
           !(traveler.gold && traveler.debt) && integer(traveler.position, 0, tileCount - 1) && typeof traveler.skill === 'boolean' &&

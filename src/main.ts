@@ -132,11 +132,15 @@ const pipGrid: Record<number, readonly number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 };
 
-function renderDiceBadge(value: number) {
-  const active = pipGrid[value] ?? [];
-  return '<span class="turn-panel__dice-face" aria-hidden="true">'
-    + Array.from({ length: 9 }, (_, idx) => '<span class="turn-panel__dice-pip' + (active.includes(idx) ? ' turn-panel__dice-pip--on' : '') + '"></span>').join('')
-    + '</span><span class="turn-panel__dice-num">' + value + '</span>';
+function renderDiceBadge(value: number, pair?: [number, number]) {
+  const faces = pair ?? [value];
+  const facesHtml = faces.map(face => {
+    const active = pipGrid[face] ?? [];
+    return '<span class="turn-panel__dice-face" aria-hidden="true">'
+      + Array.from({ length: 9 }, (_, idx) => '<span class="turn-panel__dice-pip' + (active.includes(idx) ? ' turn-panel__dice-pip--on' : '') + '"></span>').join('')
+      + '</span>';
+  }).join('');
+  return facesHtml + '<span class="turn-panel__dice-num">' + value + '</span>';
 }
 
 const tileColors = { start: '#f2c779', jail: '#9fb0bd', festival: '#f1c16d', airport: '#72c2eb', chance: '#f4b566', chest: '#8cc7f0', fee: '#eea38d' };
@@ -486,7 +490,7 @@ function render() {
   const diceScore = byId('dice-score');
   diceScore.hidden = !game.dice || busy;
   if (game.dice) {
-    diceScore.innerHTML = renderDiceBadge(game.dice);
+    diceScore.innerHTML = renderDiceBadge(game.dice, game.dicePair);
     diceScore.setAttribute('aria-label', 'Xúc xắc: ' + game.dice);
   }
   const skin = !room && game.active === 0 ? diceSkins.find(item => item.id === profile?.dice) : undefined;
@@ -512,9 +516,12 @@ function render() {
   } else if (room && !canControl()) {
     hint = rooms.connected ? 'Đang chờ ' + active + ' hoàn thành lượt.' : 'Mất kết nối. Đang kết nối lại…';
   } else if (game.phase === 'roll' && traveler.jailed) {
-    status = 'Đang bị tạm giữ';
-    hint = 'Trả phí để tung ngay hoặc nghỉ một lượt.';
-    controls = button('Trả ' + gold(bailPrice(game)) + ' và tung', 'roll', 'dice-5', true, traveler.gold < bailPrice(game)) + button('Nghỉ một lượt', 'wait-jail', 'chevron-right');
+    const jailCards = traveler.jailCards ?? 0;
+    status = 'Đang trong Nhà tù';
+    hint = (jailCards > 0 ? 'Có ' + jailCards + ' thẻ ra tù. ' : '') + 'Tung đôi để ra tù, dùng thẻ hoặc trả tiền bảo lãnh.';
+    controls = (jailCards > 0 ? button('Dùng thẻ ra tù', 'use-jail-card', 'star', true) : '')
+      + button('Trả ' + gold(bailPrice(game)) + ' ra tù', 'pay-bail', 'coins', jailCards === 0, traveler.gold < bailPrice(game))
+      + button('Tung 2 xúc xắc', 'roll', 'dice-5');
   } else if (game.phase === 'roll') {
     hint = practice ? 'Tung xúc xắc để đến Cố đô Huế.' : tileName(target);
     controls = button('Tung xúc xắc', 'roll', 'dice-5', true);
@@ -1127,7 +1134,7 @@ function handleAction(event: Event) {
     ? { type: 'festival', tile: Number(name.slice(9)) }
     : name.startsWith('fly-')
     ? { type: 'fly', tile: Number(name.slice(4)) }
-    : { type: name as 'roll' | 'buy' | 'takeover' | 'pass' | 'end' | 'wait-jail' };
+    : { type: name as 'roll' | 'buy' | 'takeover' | 'pass' | 'end' | 'wait-jail' | 'pay-bail' | 'use-jail-card' };
   if (buildDialog.open) buildDialog.close();
   if (details.open) {
     if ((action.type === 'upgrade' || action.type === 'festival' || action.type === 'fly') && action.tile !== tileShown) return;
