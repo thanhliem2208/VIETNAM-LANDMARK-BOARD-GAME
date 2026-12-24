@@ -1,4 +1,4 @@
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { board, budgetTiers, budgets, cards, characters, coastTiles, comboMultiplier, durationTiers, hotelLevel, jailTile, levels, modes, routes, routeTiles, sideLength, stationTiles, utilityTiles, wonderLevel } from '../../src/data.ts';
 import { achievements, dailyCoins, equipment, starterItems, wagerTiers, welcomeCoins } from '../../src/equipment.ts';
 import { playerCounts } from '../../src/game.ts';
@@ -11,15 +11,21 @@ await Promise.all(['index.php', 'rooms.php', 'game.php', 'accounts.php', 'config
 ));
 await copyFile(new URL('schema.sql', import.meta.url), new URL('../schema.sql', out));
 await writeFile(new URL('../.htaccess', out), [
-  'DirectoryIndex index.html',
+  'DirectoryIndex index.php index.html',
   'RewriteEngine On',
   'RewriteCond %{REQUEST_FILENAME} !-f',
   'RewriteCond %{REQUEST_FILENAME} !-d',
-  'RewriteRule . index.html [L]',
+  'RewriteRule . index.php [L]',
   '<FilesMatch "^heritage-config\\.php$">',
   '  Require all denied',
   '</FilesMatch>',
 ].join(String.fromCharCode(10)) + String.fromCharCode(10));
+const html = await readFile(new URL('../index.html', out), 'utf8');
+const php = "<?php header('Cache-Control: no-cache, must-revalidate'); ?>" + String.fromCharCode(10)
+  + html
+    .replace('src="./assets/index.js"', `src="./assets/index.js?v=<?= @filemtime(__DIR__ . '/assets/index.js') ?: time() ?>"`)
+    .replace('href="./assets/index.css"', `href="./assets/index.css?v=<?= @filemtime(__DIR__ . '/assets/index.css') ?: time() ?>"`);
+await writeFile(new URL('../index.php', out), php);
 await writeFile(new URL('../INSTALL.txt', out), [
   '1. Import schema.sql into the MySQL database.',
   '2. Edit api/config.php with the MySQL host, database, username and password.',
