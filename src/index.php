@@ -1,12 +1,45 @@
-<?php header('Cache-Control: no-cache, must-revalidate'); ?>
+<?php header('Cache-Control: no-cache, must-revalidate'); $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http'; $host = $_SERVER['HTTP_HOST'] ?? ''; $baseUrl = $host !== '' ? $scheme . '://' . $host . rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/') : ''; ?>
 <!doctype html>
 <html class="game-page" lang="vi">
   <head class="game-page__head">
     <meta class="game-page__metadata" charset="UTF-8">
     <meta class="game-page__metadata" name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta class="game-page__metadata" name="theme-color" content="#101a17">
+    <meta class="game-page__metadata" name="description" content="Hành Trình Di Sản Việt Nam là game cờ tỷ phú 3D online lấy cảm hứng từ các danh lam thắng cảnh ba miền. Chơi solo với máy hoặc phòng LAN/Online 2–4 người ngay trên trình duyệt.">
+    <meta class="game-page__metadata" name="keywords" content="hành trình di sản, cờ tỷ phú 3D, board game việt nam, game cờ tỷ phú online, chơi cờ tỷ phú với bạn bè, game du lịch việt nam">
+    <meta class="game-page__metadata" name="author" content="Hành Trình Di Sản Việt Nam">
+    <meta class="game-page__metadata" name="robots" content="index, follow, max-image-preview:large">
+    <meta class="game-page__metadata" name="application-name" content="Hành Trình Di Sản">
+    <meta class="game-page__metadata" name="apple-mobile-web-app-capable" content="yes">
+    <meta class="game-page__metadata" name="apple-mobile-web-app-title" content="Hành Trình Di Sản">
+    <meta class="game-page__metadata" property="og:type" content="website">
+    <meta class="game-page__metadata" property="og:locale" content="vi_VN">
+    <meta class="game-page__metadata" property="og:site_name" content="Hành Trình Di Sản Việt Nam">
+    <meta class="game-page__metadata" property="og:title" content="Hành Trình Di Sản Việt Nam — Game Cờ Tỷ Phú 3D Online">
+    <meta class="game-page__metadata" property="og:description" content="Từ vịnh Hạ Long đến đảo Phú Quốc, tung 2 xúc xắc, xây dựng địa danh và tranh tài cùng bạn bè 2–4 người ngay trên trình duyệt.">
+    <meta class="game-page__metadata" property="og:image" content="<?= htmlspecialchars(($baseUrl !== '' ? $baseUrl : '.') . '/heritage-board.webp', ENT_QUOTES, 'UTF-8') ?>">
+    <meta class="game-page__metadata" property="og:image:alt" content="Bàn cờ 3D Hành Trình Di Sản Việt Nam">
+    <meta class="game-page__metadata" name="twitter:card" content="summary_large_image">
+    <meta class="game-page__metadata" name="twitter:title" content="Hành Trình Di Sản Việt Nam — Game Cờ Tỷ Phú 3D Online">
+    <meta class="game-page__metadata" name="twitter:description" content="Tung 2 xúc xắc, sở hữu các danh lam thắng cảnh Việt Nam và chơi cùng bạn bè 2–4 người online.">
+    <meta class="game-page__metadata" name="twitter:image" content="<?= htmlspecialchars(($baseUrl !== '' ? $baseUrl : '.') . '/heritage-board.webp', ENT_QUOTES, 'UTF-8') ?>">
     <link class="game-page__favicon" rel="icon" href="./favicon.svg" type="image/svg+xml">
-    <title class="game-page__title">Hành Trình Di Sản Việt Nam</title>
+    <link class="game-page__icon" rel="apple-touch-icon" href="./favicon.svg">
+    <?php if ($baseUrl !== ''): ?><link class="game-page__canonical" rel="canonical" href="<?= htmlspecialchars($baseUrl . '/', ENT_QUOTES, 'UTF-8') ?>"><meta class="game-page__metadata" property="og:url" content="<?= htmlspecialchars($baseUrl . '/', ENT_QUOTES, 'UTF-8') ?>"><?php endif; ?>
+    <title class="game-page__title">Hành Trình Di Sản Việt Nam — Game Cờ Tỷ Phú 3D Online</title>
+    <script class="game-page__schema" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Hành Trình Di Sản Việt Nam",
+        "description": "Game cờ tỷ phú 3D online lấy cảm hứng từ các danh lam thắng cảnh khắp ba miền Việt Nam, hỗ trợ chơi với máy và phòng 2–4 người.",
+        "genre": ["Board game", "Strategy"],
+        "inLanguage": "vi",
+        "playMode": ["SinglePlayer", "MultiPlayer"],
+        "applicationCategory": "Game",
+        "operatingSystem": "Web Browser"
+      }
+    </script>
     <script type="module" crossorigin src="./assets/index.js?v=<?= @filemtime(__DIR__ . '/assets/index.js') ?: time() ?>"></script>
     <link rel="stylesheet" crossorigin href="./assets/index.css?v=<?= @filemtime(__DIR__ . '/assets/index.css') ?: time() ?>">
   </head>
@@ -30,10 +63,6 @@
         <a class="button button--icon" id="game-home" href="#home" aria-label="Trang chủ"><i class="icon" data-lucide="compass" aria-hidden="true"></i></a>
         <button class="button button--header" id="new-game" type="button" aria-label="Ván mới"><i class="icon" data-lucide="plus" aria-hidden="true"></i><span class="button__label">Ván mới</span></button>
         <button class="button button--icon" id="room-open" type="button" aria-label="Phòng LAN / Online" title="Phòng LAN / Online"><i class="icon" data-lucide="users" aria-hidden="true"></i></button>
-        <button class="button button--icon" id="goals-btn" type="button" aria-label="Mục tiêu" title="Mục tiêu"><i class="icon" data-lucide="mountain" aria-hidden="true"></i></button>
-        <button class="button button--icon" id="log-btn" type="button" aria-label="Nhật ký" title="Nhật ký"><i class="icon" data-lucide="scroll-text" aria-hidden="true"></i></button>
-        <button class="button button--icon" id="landmarks" type="button" aria-label="Sổ địa danh" title="Sổ địa danh"><i class="icon" data-lucide="map" aria-hidden="true"></i></button>
-        <button class="button button--icon" id="guide" type="button" aria-label="Luật chơi" title="Luật chơi"><i class="icon" data-lucide="book-open" aria-hidden="true"></i></button>
         <button class="button button--icon" id="settings" type="button" aria-label="Cài đặt" title="Cài đặt"><i class="icon" data-lucide="settings" aria-hidden="true"></i></button>
       </nav>
     </header>

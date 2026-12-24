@@ -517,8 +517,9 @@ function render() {
     hint = rooms.connected ? 'Đang chờ ' + active + ' hoàn thành lượt.' : 'Mất kết nối. Đang kết nối lại…';
   } else if (game.phase === 'roll' && traveler.jailed) {
     const jailCards = traveler.jailCards ?? 0;
-    status = 'Đang trong Nhà tù';
-    hint = (jailCards > 0 ? 'Có ' + jailCards + ' thẻ ra tù. ' : '') + 'Tung đôi để ra tù, dùng thẻ hoặc trả tiền bảo lãnh.';
+    status = 'Đang trong Nhà tù · Lượt ' + traveler.jailed + '/3';
+    hint = (jailCards > 0 ? 'Có ' + jailCards + ' thẻ ra tù. ' : '')
+      + (traveler.jailed >= 3 ? 'Lượt cuối: không ra đôi sẽ bắt buộc nộp ' + gold(bailPrice(game)) + ' và đi.' : 'Tung đôi để ra tù (không thêm lượt), dùng thẻ hoặc nộp phạt.');
     controls = (jailCards > 0 ? button('Dùng thẻ ra tù', 'use-jail-card', 'star', true) : '')
       + button('Trả ' + gold(bailPrice(game)) + ' ra tù', 'pay-bail', 'coins', jailCards === 0, traveler.gold < bailPrice(game))
       + button('Tung 2 xúc xắc', 'roll', 'dice-5');
@@ -831,7 +832,7 @@ async function command(action: Action, fromBot = false) {
 
 async function applyTransition(step: Transition, action: Action, fromBot = false) {
   const previous = game;
-  if (step.path.length && three && !settings.flat && !settings.reduced && !lost) {
+  if ((step.path.length || step.dice) && three && !settings.flat && !settings.reduced && !lost) {
     busy = true;
     render();
     const skinId = !rooms.current && previous.active === 0 ? (profile?.dice ?? 'ivory') : 'ivory';
@@ -1040,10 +1041,6 @@ function showSetup(wager: WagerTier) {
   open(setup);
 }
 newGameButton.addEventListener('click', () => showSetup(currentWager));
-byId('guide').addEventListener('click', () => open(guideDialog));
-byId('landmarks').addEventListener('click', () => showLandmarks());
-byId('goals-btn').addEventListener('click', () => open(byId<HTMLDialogElement>('goals-dialog')));
-byId('log-btn').addEventListener('click', () => open(byId<HTMLDialogElement>('log-dialog')));
 landmarkFilter.addEventListener('change', renderLandmarks);
 landmarkList.addEventListener('click', event => {
   const target = (event.target as Element).closest<HTMLButtonElement>('.landmark-list__tile');
@@ -1121,7 +1118,6 @@ function handleAction(event: Event) {
     rollOutcome = '';
     three?.setGame(game);
     render();
-    byId('guide').focus({ preventScroll: true });
     scheduleBot();
     return;
   }

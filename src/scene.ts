@@ -538,24 +538,36 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
   let equippedPet: ReturnType<typeof petModel> | undefined;
   let equipment: Profile | null = null;
   const dice = group(scene, 0, 10, 0);
+  const dice2 = group(scene, 0, 10, 0);
   const diceModels = new Map<string, ReturnType<typeof diceModel>>();
   let currentSkin: DiceSkin = diceSkins[0];
   let die = showDie(diceSkins[0]);
+  let die2 = die.clone();
+  dice2.add(die2);
   function showDie(skin: DiceSkin) {
     currentSkin = skin;
     let model = diceModels.get(skin.id);
     if (!model) {
       model = diceModel(skin);
-      model.scale.setScalar(1.22);
+      model.scale.setScalar(1.16);
       model.castShadow = true;
       diceModels.set(skin.id, model);
     }
     dice.clear();
     dice.add(model);
+    if (dice2) {
+      die2 = model.clone();
+      die2.scale.setScalar(1.16);
+      die2.castShadow = true;
+      dice2.clear();
+      dice2.add(die2);
+    }
     return model;
   }
   dice.visible = false;
+  dice2.visible = false;
   const rollFX = createDiceRollFX(scene, 1);
+  const rollFX2 = createDiceRollFX(scene, 1);
   const charFX = createCharacterFX(scene);
   const effects = Array.from({ length: 14 }, (_, index) =>
     mesh('gem', index % 2 ? 0xffd36a : 0x8ae8c2, scene, 0, 0, 0, 0.12, 0.12, 0.12, false, 0.3, 0.25),
@@ -692,9 +704,13 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     const { transition, resolve } = animation;
     animation = undefined;
     rollFX.stop();
-    die.scale.setScalar(1.22);
+    rollFX2.stop();
+    die.scale.setScalar(1.16);
+    die2.scale.setScalar(1.16);
     dice.rotation.set(0, 0, 0);
+    dice2.rotation.set(0, 0, 0);
     dice.visible = false;
+    dice2.visible = false;
     setGame(transition.game);
     resolve();
   }
@@ -704,13 +720,17 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
       const elapsed = time - animation.start;
       const { transition } = animation;
       const rollTime = transition.dice ? rollFX.duration : 0;
-      const stepTime = transition.dice ? Math.min(115, 1600 / transition.path.length) : 420;
+      const stepTime = transition.dice && transition.path.length ? Math.min(115, 1600 / transition.path.length) : 420;
       if (elapsed < rollTime) {
         dice.visible = true;
+        dice2.visible = true;
         rollFX.update(elapsed, die, dice);
+        rollFX2.update(elapsed, die2, dice2);
       } else {
         rollFX.stop();
+        rollFX2.stop();
         dice.visible = false;
+        dice2.visible = false;
         const active = game.active;
         const role = active < 2 ? character(game, active) : 0;
         const moving = (active === 0 && equippedPawn) || pawns[active][role];
@@ -983,11 +1003,13 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
       startLoop();
     },
     animate(transition: Transition) {
-      if (reduced || !visible || lost || document.hidden || !transition.path.length) { setGame(transition.game); startLoop(); return Promise.resolve(); }
+      if (reduced || !visible || lost || document.hidden || (!transition.path.length && !transition.dice)) { setGame(transition.game); startLoop(); return Promise.resolve(); }
       if (transition.dice) {
         const activeSkin = game && game.active === 0 ? diceSkins.find(item => item.id === equipment?.dice) : undefined;
         die = showDie(activeSkin ?? diceSkins[0]);
-        rollFX.start(currentSkin, new Vector3(-0.9, 1.4, 0.2), new Vector3(0.75, 1.18, 1.55), transition.dice, die);
+        const pair: [number, number] = transition.dicePair ?? [Math.min(6, Math.max(1, Math.floor(transition.dice / 2))), Math.min(6, Math.max(1, Math.ceil(transition.dice / 2)))];
+        rollFX.start(currentSkin, new Vector3(-1.7, 1.5, -0.3), new Vector3(-0.35, 1.18, 1.45), pair[0], die);
+        rollFX2.start(currentSkin, new Vector3(-0.2, 1.75, -0.7), new Vector3(1.15, 1.18, 1.1), pair[1], die2);
       }
       return new Promise<void>(resolve => { animation = { transition, start: performance.now(), resolve }; startLoop(); });
     },
@@ -1065,6 +1087,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
       for (const item of used) item.dispose();
       charFX.dispose();
       rollFX.dispose();
+      rollFX2.dispose();
       boardArt.dispose();
       envMap.dispose();
       sun.shadow.dispose();

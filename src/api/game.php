@@ -78,8 +78,20 @@ function activeSeats(array $game): array
     return array_keys(array_filter($game['players'], fn ($player) => empty($player['eliminated'])));
 }
 
-function nextTurn(array $rules, array &$game): void
+function nextTurn(array $rules, array &$game, bool $forceEnd = false): void
 {
+    $active = $game['active'];
+    $current = $game['players'][$active];
+    if (!$forceEnd && ($game['doubles'] ?? 0) > 0 && empty($current['eliminated']) && empty($current['jailed']) && $game['phase'] !== 'finished') {
+        $game['phase'] = 'roll';
+        $game['dice'] = 0;
+        unset($game['dicePair']);
+        $game['upgraded'] = false;
+        $game['lastCard'] = null;
+        gameLog($game, 'Người chơi ' . ($active + 1) . ' được tung tiếp do ra cặp đôi!');
+        return;
+    }
+    unset($game['doubles']);
     $seats = activeSeats($game);
     $next = array_values(array_filter($seats, fn ($seat) => $seat > $game['active']));
     if (!$next && $game['round'] >= ($rules['modes'][$game['mode']]['rounds'] ?? PHP_INT_MAX)) {
@@ -317,16 +329,41 @@ function gameAction(array $rules, array &$game, array $action, ?callable $choose
             $game['dicePair'] = [$die1, $die2];
             if (!empty($player['jailed'])) {
                 if ($die1 === $die2) {
-                    unset($player['jailed']);
+                    unset($player['jailed'], $game['doubles']);
                     gameLog($game, $name . ' tung đôi ' . $die1 . '-' . $die2 . ', được ra tù!');
                     movePlayer($rules, $game, $path, $dice);
                     gameLog($game, $name . ' tiến ' . $dice . ' bước đến ' . tileLabel($rules['board'][$player['position']]) . '.', 'turn');
                     settleTile($rules, $game, $path, $choose);
+                } elseif ($player['jailed'] >= 3) {
+                    $bail = scaled($rules, $game, 100);
+                    chargeGold($rules, $game, $bail);
+                    unset($player['jailed'], $game['doubles']);
+                    gameLog($game, $name . ' đã hết 3 lượt tung đôi (' . $die1 . '-' . $die2 . '), bắt buộc nộp ' . goldText($bail) . ' và ra tù!', 'money');
+                    movePlayer($rules, $game, $path, $dice);
+                    gameLog($game, $name . ' tiến ' . $dice . ' bước đến ' . tileLabel($rules['board'][$player['position']]) . '.', 'turn');
+                    settleTile($rules, $game, $path, $choose);
                 } else {
-                    gameLog($game, $name . ' tung ' . $die1 . ' và ' . $die2 . ' (không trùng), tiếp tục ở trong Nhà tù.');
-                    nextTurn($rules, $game);
+                    $attempt = $player['jailed'];
+                    $player['jailed'] = $attempt + 1;
+                    gameLog($game, $name . ' tung ' . $die1 . ' và ' . $die2 . ' (lượt ' . $attempt . '/3, không trùng), tiếp tục ở trong Nhà tù.');
+                    nextTurn($rules, $game, true);
                 }
                 break;
+            }
+            if ($die1 === $die2) {
+                $streak = ($game['doubles'] ?? 0) + 1;
+                if ($streak >= 3) {
+                    unset($game['doubles']);
+                    $path[] = $player['position'] = $rules['jailTile'];
+                    $player['jailed'] = 1;
+                    gameLog($game, $name . ' tung đôi 3 lần liên tiếp (' . $die1 . '-' . $die2 . '), vào thẳng Nhà tù!');
+                    nextTurn($rules, $game, true);
+                    break;
+                }
+                $game['doubles'] = $streak;
+                gameLog($game, $name . ' tung đôi ' . $die1 . '-' . $die2 . ' (lần ' . $streak . '), được tung tiếp sau khi xong ô này.');
+            } else {
+                unset($game['doubles']);
             }
             movePlayer($rules, $game, $path, $dice);
             gameLog($game, $name . ' tung ' . $die1 . ' + ' . $die2 . ' = ' . $dice . ', đến ' . tileLabel($rules['board'][$player['position']]) . '.', 'turn');

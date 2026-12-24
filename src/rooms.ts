@@ -38,14 +38,14 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     start.hidden = !room || room.seat !== room.host || Boolean(room.game && room.game.phase !== 'finished');
     start.disabled = !room || room.seats.length !== room.capacity;
     start.textContent = room?.game ? 'Chơi lại' : 'Bắt đầu';
-    invite.value = !session ? '' : location.href.split('#')[0] + '#play?room=' + session.code;
+    invite.value = !session ? '' : location.origin + location.pathname + '#play?room=' + session.code;
     const label = session ? 'Mã phòng ' + session.code : '';
     get('label').textContent = room ? label + ' · ' + room.seats.length + '/' + room.capacity + ' người' : label;
     get('seats').replaceChildren(...Array.from({ length: room?.capacity ?? 0 }, (_, seat) => {
       const item = document.createElement('li');
       item.className = 'room-dialog__seat';
-      const name = room?.names[seat] ?? 'Người chơi ' + (seat + 1);
-      item.textContent = room?.seats.includes(seat) ? name + (seat === room.seat ? ' (Bạn)' : '') + (seat === room.host ? ' · Chủ phòng' : '') : room?.game?.players[seat].withdrawn ? name + ' · Đã rút lui' : 'Đang chờ người chơi';
+      const name = room?.names?.[seat] ?? 'Người chơi ' + (seat + 1);
+      item.textContent = room?.seats?.includes(seat) ? name + (seat === room.seat ? ' (Bạn)' : '') + (seat === room.host ? ' · Chủ phòng' : '') : room?.game?.players?.[seat]?.withdrawn ? name + ' · Đã rút lui' : 'Đang chờ người chơi';
       return item;
     }));
   };
@@ -60,7 +60,10 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     const php = import.meta.env.MODE === 'byethost';
     const url = (php ? './api/index.php?room=' : './api/room/') + route + (body === undefined ? (php ? '&' : '?') + 'code=' + session?.code : '');
     const response = await fetch(url, {
-      method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(5000),
+      method: body === undefined ? 'GET' : 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(8000),
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(session ? { [php ? 'X-Room-Token' : 'Authorization']: php ? session.token : 'Bearer ' + session.token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -74,8 +77,27 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
     const key = sessionKey;
     pending = true;
     renderRoom();
+    let data: { message?: string; room?: RoomView; token?: string; loginRequired?: boolean };
     try {
-      const data = await request(route, body);
+      data = await request(route, body);
+    } catch (error) {
+      if (key !== sessionKey) { pending = false; return; }
+      const statusCode = (error as { status?: number }).status;
+      if (route === 'leave' || (session && (statusCode === 401 || statusCode === 404))) {
+        save(null);
+        removeInvite();
+        await apply(null);
+        if (location.hash.startsWith('#play') && !document.querySelector('.game-dialog[open]')) dialog.showModal();
+      }
+      const message = route === 'leave' ? '' : (statusCode && error instanceof Error ? error.message : 'Mất kết nối với máy chủ phòng.');
+      if (session && route !== 'leave') connectionError = statusCode ? '' : message;
+      status.textContent = message;
+      pending = false;
+      renderRoom();
+      await update(room, room);
+      return;
+    }
+    try {
       if (key !== sessionKey || data.loginRequired) return;
       if (data.room && data.token) {
         save({ code: data.room.code, token: data.token });
@@ -89,18 +111,6 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
         removeInvite();
         await apply(null);
       } else if (data.room && (data.room.revision !== room?.revision || reconnected)) await apply(data.room);
-    } catch (error) {
-      if (key !== sessionKey) return;
-      const statusCode = (error as { status?: number }).status;
-      if (session && (statusCode === 401 || statusCode === 404)) {
-        save(null);
-        await apply(null);
-        if (location.hash.startsWith('#play') && !document.querySelector('.game-dialog[open]')) dialog.showModal();
-      }
-      const message = statusCode && error instanceof Error ? error.message : 'Mất kết nối với máy chủ phòng.';
-      if (session) connectionError = statusCode ? '' : message;
-      status.textContent = message;
-      await update(room, room);
     } finally {
       pending = false;
       renderRoom();
@@ -136,7 +146,7 @@ export function mountRooms(update: (room: RoomView | null, previous: RoomView | 
   const refresh = () => {
     if (!pending && session) poll = run('status').finally(() => { poll = undefined; });
   };
-  window.setInterval(() => { if (!document.hidden && location.hash.startsWith('#play')) refresh(); }, 1200);
+  window.setInterval(() => { if (!document.hidden && (location.hash.startsWith('#play') || dialog.open)) refresh(); }, 1200);
   return {
     setAccount(name?: string) {
       sessionKey = name ? 'heritage-room:' + name : '';

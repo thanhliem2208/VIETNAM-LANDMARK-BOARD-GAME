@@ -34,6 +34,7 @@ export type Game = {
   phase: Phase;
   dice: number;
   dicePair?: [number, number];
+  doubles?: number;
   upgraded: boolean;
   deck: number[];
   lastCard: number | null;
@@ -256,7 +257,17 @@ function credit(traveler: Player, amount: number) {
   traveler.gold += amount - repayment;
 }
 
-function endTurn(game: Game) {
+function endTurn(game: Game, forceEnd = false) {
+  if (!forceEnd && (game.doubles ?? 0) > 0 && !player(game).eliminated && !player(game).jailed && game.phase !== 'finished') {
+    game.phase = 'roll';
+    game.dice = 0;
+    delete game.dicePair;
+    game.upgraded = false;
+    game.lastCard = null;
+    record(game, playerName(game, game.active) + ' được tung tiếp do ra cặp đôi!', 'event');
+    return;
+  }
+  delete game.doubles;
   const next = game.players.findIndex((traveler, index) => index > game.active && !traveler.eliminated);
   if (next === -1 && game.round >= modes[game.mode].rounds) {
     game.phase = 'finished';
@@ -280,7 +291,7 @@ export function skipTimedTurn(current: Game) {
   if (current.phase === 'finished') return current;
   const game = structuredClone(current);
   record(game, playerName(game, game.active) + ' hết thời gian lượt.', 'event');
-  endTurn(game);
+  endTurn(game, true);
   return game;
 }
 
@@ -475,15 +486,41 @@ export function act(current: Game, action: Action, random = Math.random, diceRan
       if (traveler.jailed) {
         if (die1 === die2) {
           delete traveler.jailed;
+          delete game.doubles;
           record(game, name + ' tung đôi ' + die1 + '-' + die2 + ', được ra tù!', 'event');
           move(game, dice, path);
           record(game, name + ' tiến ' + dice + ' bước đến ' + tileName(board[traveler.position]) + '.');
           settle(game, path, choose);
+        } else if (traveler.jailed >= 3) {
+          const fine = bailPrice(game);
+          charge(game, fine);
+          delete traveler.jailed;
+          delete game.doubles;
+          record(game, name + ' đã hết 3 lượt tung đôi (' + die1 + '-' + die2 + '), bắt buộc nộp ' + fine.toLocaleString('vi-VN') + 'đ và ra tù!', 'money');
+          move(game, dice, path);
+          record(game, name + ' tiến ' + dice + ' bước đến ' + tileName(board[traveler.position]) + '.');
+          settle(game, path, choose);
         } else {
-          record(game, name + ' tung ' + die1 + ' và ' + die2 + ' (không trùng), tiếp tục ở trong Nhà tù.', 'event');
-          endTurn(game);
+          const attempt = traveler.jailed;
+          traveler.jailed = attempt + 1;
+          record(game, name + ' tung ' + die1 + ' và ' + die2 + ' (lượt ' + attempt + '/3, không trùng), tiếp tục ở trong Nhà tù.', 'event');
+          endTurn(game, true);
         }
         break;
+      }
+      if (die1 === die2) {
+        const streak = (game.doubles ?? 0) + 1;
+        if (streak >= 3) {
+          delete game.doubles;
+          sendToJail(game, path);
+          record(game, name + ' tung đôi 3 lần liên tiếp (' + die1 + '-' + die2 + '), vào thẳng Nhà tù!', 'event');
+          endTurn(game, true);
+          break;
+        }
+        game.doubles = streak;
+        record(game, name + ' tung đôi ' + die1 + '-' + die2 + ' (lần ' + streak + '), được tung tiếp sau khi xong ô này.', 'event');
+      } else {
+        delete game.doubles;
       }
       move(game, dice, path);
       record(game, name + ' tung ' + die1 + ' + ' + die2 + ' = ' + dice + ', đến ' + tileName(board[traveler.position]) + '.');
@@ -693,6 +730,7 @@ export function restoreGame(raw: string): Game | undefined {
         !integer(saved.playerCharacter, 0, 1) || !integer(saved.active, 0, count - 1) || !integer(saved.round, 1, 1000) ||
         !['roll', 'buy', 'takeover', 'festival', 'airport', 'manage', 'finished'].includes(saved.phase) || !integer(saved.dice, 0, 12) || typeof saved.upgraded !== 'boolean' ||
         (saved.dicePair !== undefined && (!Array.isArray(saved.dicePair) || saved.dicePair.length !== 2 || !integer(saved.dicePair[0], 1, 6) || !integer(saved.dicePair[1], 1, 6))) ||
+        (saved.doubles !== undefined && !integer(saved.doubles, 1, 2)) ||
         (saved.festivalTile !== undefined && saved.festivalTile !== null && !landmarkIndex(saved.festivalTile)) ||
         (saved.lastCard !== null && !integer(saved.lastCard, 0, cards.length - 1)) ||
         !Array.isArray(saved.deck) || !unique(saved.deck) || !saved.deck.every(card => integer(card, 0, cards.length - 1)) ||

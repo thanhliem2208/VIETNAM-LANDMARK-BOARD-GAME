@@ -11,6 +11,7 @@ function roomView(array $room, int $seat, int $now, ?string $token = null): arra
     unset($view['options'], $view['members'], $view['accounts']);
     $view['seat'] = $seat;
     $view['seats'] = array_keys(array_filter($room['members']));
+    $view['names'] = array_values($room['names'] ?? array_fill(0, $room['capacity'], null));
     $view['serverTime'] = $now;
     return ['room' => $view, ...($token === null ? [] : ['token' => $token])];
 }
@@ -34,7 +35,7 @@ function roomTick(array $rules, array &$room, int $now): void
 function roomAction(array $rules, mixed $raw): array
 {
     $type = is_array($raw) ? ($raw['type'] ?? null) : null;
-    if (in_array($type, ['roll', 'pass', 'end', 'takeover', 'wait-jail'], true)) return ['type' => $type];
+    if (in_array($type, ['roll', 'pass', 'end', 'takeover', 'wait-jail', 'pay-bail', 'use-jail-card'], true)) return ['type' => $type];
     $field = $type === 'buy' ? 'level' : 'tile';
     $limit = $type === 'buy' ? 4 : count($rules['board']);
     $value = $raw[$field] ?? null;

@@ -10,6 +10,12 @@ function step(game: Game, action: Action, random = () => 0) {
   return transition;
 }
 
+function rollPair(d1: number, d2: number) {
+  const seq = [(d1 - 1) / 6, (d2 - 1) / 6];
+  let idx = 0;
+  return () => seq[idx++ % seq.length];
+}
+
 test('40-tile board has exact requested composition and unique positions', () => {
   assert.equal(board.length, 40);
   assert.equal(new Set(board.map((_, index) => boardPosition(index).join(','))).size, 40);
@@ -45,41 +51,41 @@ test('budget tiers 2M, 5M and 10M scale start, GO, purchase and toll consistentl
 test('roll, purchase, reject repeated actions and collect upgraded toll', () => {
   const initial = newGame('quick', 'local');
   const scale = budgets[2].scale;
-  initial.players[0].position = initial.players[1].position = 22;
+  initial.players[0].position = initial.players[1].position = 21;
   assert.equal(act(initial, { type: 'buy' }), null);
-  let { game, path } = step(initial, { type: 'roll' });
-  assert.deepEqual(path, [23, 24]);
-  assert.equal(game.dice, 2);
-  assert.deepEqual(game.dicePair, [1, 1]);
+  let { game, path } = step(initial, { type: 'roll' }, rollPair(1, 2));
+  assert.deepEqual(path, [22, 23, 24]);
+  assert.equal(game.dice, 3);
+  assert.deepEqual(game.dicePair, [1, 2]);
   assert.equal(game.players[0].gold, budgets[2].start + 60 * scale);
   game = step(game, { type: 'buy' }).game;
   assert.equal(game.players[0].gold, budgets[2].start + 60 * scale - landmarks.hue.price * scale);
   assert.equal(game.active, 1);
   assert.equal(act(game, { type: 'buy' }), null);
-  game = step(game, { type: 'roll' }).game;
+  game = step(game, { type: 'roll' }, rollPair(1, 2)).game;
   assert.equal(game.players[1].gold, budgets[2].start - (landmarks.hue.tolls[0] - 45) * scale);
   game = step(game, { type: 'end' }).game;
-  game.players[0].position = 22;
-  game = step(game, { type: 'roll' }).game;
+  game.players[0].position = 21;
+  game = step(game, { type: 'roll' }, rollPair(1, 2)).game;
   game = step(game, { type: 'upgrade', tile: 24 }).game;
   assert.equal(canUpgrade(game, 24), false);
   assert.equal(score(game, 0).assets, (landmarks.hue.price + landmarks.hue.upgrades[0]) * scale);
-  game.players[1].position = 22;
-  game = step(game, { type: 'roll' }).game;
+  game.players[1].position = 21;
+  game = step(game, { type: 'roll' }, rollPair(1, 2)).game;
   assert.equal(game.players[1].gold, budgets[2].start - (landmarks.hue.tolls[0] - 45 + landmarks.hue.tolls[1]) * scale);
   assert.equal(act(game, { type: 'upgrade', tile: 24 }), null);
   assert.equal(act(game, { type: 'upgrade', tile: 999 }), null);
   for (const level of [2, 3, 4, 5]) {
     game = step(game, { type: 'end' }).game;
-    game.players[0].position = game.players[1].position = 22;
-    game = step(game, { type: 'roll' }).game;
+    game.players[0].position = game.players[1].position = 21;
+    game = step(game, { type: 'roll' }, rollPair(1, 2)).game;
     game = step(game, { type: 'upgrade', tile: 24 }).game;
     assert.equal(game.properties[24]?.level, level);
-    game = step(game, { type: 'roll' }).game;
+    game = step(game, { type: 'roll' }, rollPair(1, 2)).game;
   }
   game = step(game, { type: 'end' }).game;
-  game.players[0].position = 22;
-  game = step(game, { type: 'roll' }).game;
+  game.players[0].position = 21;
+  game = step(game, { type: 'roll' }, rollPair(1, 2)).game;
   assert.equal(canUpgrade(game, 24), false);
   assert.equal(visitFee(game, 24), Math.round(landmarks.hue.tolls[4] * 1.65) * scale);
   assert.deepEqual(restoreGame(JSON.stringify(game)), game);
@@ -106,10 +112,10 @@ test('stations and utilities scale visit fee by owned count', () => {
 test('hosting and flying are free, while festival toll scales with fulfilled conditions', () => {
   const initial = newGame('quick', 'local');
   initial.properties[24] = { owner: 0, level: 0 };
-  initial.players[0].position = 18;
-  initial.players[1].position = 22;
+  initial.players[0].position = 17;
+  initial.players[1].position = 21;
   initial.players[1].skill = true;
-  const landedFestival = step(initial, { type: 'roll' }).game;
+  const landedFestival = step(initial, { type: 'roll' }, rollPair(1, 2)).game;
   assert.equal(landedFestival.phase, 'festival');
   const standardFee = visitFee(landedFestival, 24);
   assert.equal(visitFee(landedFestival, 24, undefined, true), standardFee);
@@ -126,7 +132,7 @@ test('hosting and flying are free, while festival toll scales with fulfilled con
   assert.equal(visitFee(hosted, 24), festivalFee);
   assert.deepEqual(restoreGame(JSON.stringify(hosted)), hosted);
   let expired = step(hosted, { type: 'end' }).game;
-  expired = step(expired, { type: 'roll' }).game;
+  expired = step(expired, { type: 'roll' }, rollPair(1, 2)).game;
   assert.equal(expired.players[1].gold, hosted.players[1].gold - festivalFee);
   assert.equal(expired.players[0].gold, hosted.players[0].gold + festivalFee);
   expired = step(expired, { type: 'end' }).game;
@@ -157,15 +163,30 @@ test('jail rules: doubles escape, non-doubles stay, pay bail scales with budget,
   jailed.phase = 'roll';
   jailed.dice = 0;
   delete jailed.dicePair;
-  let rollIdx = 0;
-  const nonDoubleSeq = [0, 0.25];
-  const stayed = step(jailed, { type: 'roll' }, () => nonDoubleSeq[rollIdx++]).game;
-  assert.equal(stayed.players[0].jailed, 1);
+  const stayed = step(jailed, { type: 'roll' }, rollPair(1, 2)).game;
+  assert.equal(stayed.players[0].jailed, 2);
   assert.equal(stayed.players[0].position, jailTile);
   assert.equal(stayed.active, 1);
 
+  const thirdTry = structuredClone(jailed);
+  thirdTry.players[0].jailed = 3;
+  const forcedOut = step(thirdTry, { type: 'roll' }, rollPair(1, 2)).game;
+  assert.equal(forcedOut.players[0].jailed, undefined);
+  assert.equal(forcedOut.players[0].gold, budgets[5].start - scaledMoney(thirdTry, 100));
+  assert.equal(forcedOut.players[0].position, jailTile + 3);
+  assert.equal(forcedOut.doubles, undefined);
+
+  const rentCheck = structuredClone(jailed);
+  rentCheck.properties[24] = { owner: 0, level: 0 };
+  rentCheck.active = 1;
+  rentCheck.players[1].position = 21;
+  rentCheck.players[1].skill = true;
+  const paidRentToJailed = step(rentCheck, { type: 'roll' }, rollPair(1, 2)).game;
+  assert.equal(paidRentToJailed.players[0].gold, budgets[5].start + scaledMoney(rentCheck, landmarks.hue.tolls[0]));
+
   const freedByDouble = step(jailed, { type: 'roll' }, () => 0).game;
   assert.equal(freedByDouble.players[0].jailed, undefined);
+  assert.equal(freedByDouble.doubles, undefined);
   assert.equal(freedByDouble.players[0].gold, budgets[5].start);
   assert.equal(freedByDouble.players[0].position, jailTile + 2);
 
@@ -268,8 +289,8 @@ test('withdrawal releases properties and skips the departed seat before declarin
   game.properties[24] = { owner: 0, level: 0 };
   game.properties[26] = { owner: 0, level: 4 };
   game.festivalTile = 24;
-  game.players[1].position = 22;
-  const takeover = step(game, { type: 'roll' }).game;
+  game.players[1].position = 21;
+  const takeover = step(game, { type: 'roll' }, rollPair(1, 2)).game;
   assert.equal(takeover.phase, 'takeover');
   const withdrawn = withdrawPlayer(takeover, 0);
   assert.equal(withdrawn.phase, 'manage');
@@ -296,4 +317,36 @@ test('airport preview matches the amount charged after the guide discount', () =
   const arrived = step(airport, { type: 'fly', tile }).game;
   assert.equal(airport.players[0].gold - arrived.players[0].gold, landingFee(airport, tile));
   assert.equal(arrived.players[0].skill, true);
+});
+
+test('doubles grant extra turns for 1st and 2nd double, then 3rd double goes straight to jail without GO bonus', () => {
+  const initial = newGame('quick', 'local');
+  initial.players[0].skill = true;
+  let game = step(initial, { type: 'roll' }, rollPair(1, 1)).game;
+  assert.equal(game.players[0].position, 2);
+  assert.equal(game.doubles, 1);
+  game = step(game, { type: 'end' }).game;
+  assert.equal(game.active, 0);
+  assert.equal(game.phase, 'roll');
+  assert.equal(game.doubles, 1);
+
+  game = step(game, { type: 'roll' }, rollPair(2, 2)).game;
+  assert.equal(game.players[0].position, 6);
+  assert.equal(game.doubles, 2);
+  game = step(game, { type: 'pass' }).game;
+  assert.equal(game.active, 0);
+  assert.equal(game.phase, 'roll');
+  assert.equal(game.doubles, 2);
+
+  game.players[0].position = 38;
+  const goldBefore = game.players[0].gold;
+  const third = step(game, { type: 'roll' }, rollPair(3, 3));
+  game = third.game;
+  assert.deepEqual(third.path, [jailTile]);
+  assert.equal(game.players[0].position, jailTile);
+  assert.equal(game.players[0].jailed, 1);
+  assert.equal(game.players[0].gold, goldBefore);
+  assert.equal(game.doubles, undefined);
+  assert.equal(game.active, 1);
+  assert.equal(game.phase, 'roll');
 });
