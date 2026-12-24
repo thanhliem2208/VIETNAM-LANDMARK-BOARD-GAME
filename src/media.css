@@ -20,21 +20,36 @@
       url('/heritage-board.webp') center bottom .5rem / var(--board-width) auto no-repeat #13241e;
   }
   .portal-hero__title { font-size: clamp(2.5rem, 11vw, 3.35rem); }
-  .board-view {
+  .game-page__body:has(.site-header:not([hidden])) {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: .4rem;
-    padding: .45rem .5rem calc(.5rem + env(safe-area-inset-bottom, 0px));
-    min-block-size: calc(100dvh - 3.6rem);
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    overflow: hidden;
+  }
+  .game-layout {
+    flex: 1;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .board-view {
+    flex: 1;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: .36rem;
+    padding: .42rem .48rem calc(.52rem + env(safe-area-inset-bottom, 0px));
   }
   .player-corners {
     position: relative;
     inset: auto;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .36rem;
+    gap: .34rem;
     inline-size: 100%;
+    flex: none;
   }
   .player-corner {
     position: relative;
@@ -42,15 +57,15 @@
     flex-direction: row;
     text-align: start;
     max-inline-size: none;
-    padding: .3rem .52rem .3rem .32rem;
-    gap: .38rem;
-    border-radius: .78rem;
+    padding: .28rem .5rem .28rem .3rem;
+    gap: .36rem;
+    border-radius: .74rem;
   }
   .player-corner--active { transform: none; }
   .player-corner--1 .player-corner__wealth,
   .player-corner--3 .player-corner__wealth { justify-content: flex-start; }
-  .player-corner__thumb { inline-size: 1.85rem; }
-  .player-corner__avatar { padding: .34rem; }
+  .player-corner__thumb { inline-size: 1.8rem; }
+  .player-corner__avatar { padding: .3rem; }
   .player-corner__avatar--model { padding: .08rem; }
   .player-corner__name { font-size: clamp(.72rem, 2.8vw, .82rem); }
   .player-corner__stat { font-size: clamp(.68rem, 2.6vw, .76rem); }
@@ -59,37 +74,43 @@
     inset: auto;
     translate: none;
     align-self: center;
-    margin-block-end: auto;
+    flex: none;
     max-inline-size: 100%;
-    padding: .32rem .72rem;
-    font-size: clamp(.68rem, 2.7vw, .76rem);
+    padding: .3rem .72rem;
+    font-size: clamp(.66rem, 2.6vw, .75rem);
   }
   .wallet-3d {
     position: relative;
     inset: auto;
+    margin-block-start: auto;
+    flex: none;
+    display: grid;
+    gap: .3rem;
+    padding: .38rem .56rem .42rem;
+    border-radius: .78rem;
+    border: 1px solid #d9b66b52;
+    background: linear-gradient(180deg, #162a23eb 0%, #0e1c17f2 100%);
+    box-shadow: 0 .4rem 1.2rem #040a07a8;
+    perspective: none;
+  }
+  .wallet-3d[hidden] + .action-dock { margin-block-start: auto; }
+  .wallet-3d__head {
     display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: .5rem;
-    padding: .32rem .55rem;
-    border-radius: .72rem;
-    perspective: none;
   }
-  .wallet-3d__head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: .06rem;
-    flex: none;
-  }
-  .wallet-3d__title { font-size: clamp(.56rem, 2.2vw, .64rem); line-height: 1; }
-  .wallet-3d__total { font-size: clamp(.76rem, 3.1vw, .88rem); line-height: 1.1; }
+  .wallet-3d__title { font-size: clamp(.6rem, 2.4vw, .68rem); line-height: 1; letter-spacing: .05em; }
+  .wallet-3d__total { font-size: clamp(.8rem, 3.2vw, .92rem); line-height: 1.1; }
   .wallet-3d__fan {
-    flex: 1;
+    display: flex;
+    inline-size: 100%;
     min-inline-size: 0;
-    justify-content: flex-end;
+    justify-content: flex-start;
     align-items: center;
-    gap: .3rem;
-    padding: .08rem 0;
+    gap: .32rem;
+    padding: 0;
     overflow-x: auto;
     scrollbar-width: none;
     transform-style: flat;
@@ -101,8 +122,8 @@
     align-items: center;
     gap: .22rem;
     flex: none;
-    padding: .18rem .36rem;
-    border-radius: .42rem;
+    padding: .2rem .38rem;
+    border-radius: .44rem;
     border: 1px solid #f7f1de55;
     background: var(--bill-bg, #2ea8b8);
     transform-style: flat;
@@ -130,7 +151,7 @@
   }
   .wallet-3d__bill-count {
     margin: 0;
-    padding: .08rem .24rem;
+    padding: .09rem .26rem;
     border: 0;
     background: #091410b8;
     box-shadow: none;
@@ -142,18 +163,19 @@
     position: relative;
     inset: auto;
     translate: none;
+    flex: none;
     flex-direction: column;
     align-items: stretch;
     gap: .36rem;
     inline-size: 100%;
     max-inline-size: none;
-    border-radius: .92rem;
-    padding: .46rem .56rem;
+    border-radius: .95rem;
+    padding: .46rem .56rem .5rem;
   }
   .action-dock__info { text-align: center; justify-items: center; }
   .action-dock__status-row { justify-content: center; flex-wrap: wrap; }
   .action-dock__status { white-space: normal; font-size: clamp(.78rem, 3.2vw, .88rem); }
-  .action-dock__hint { max-inline-size: none; white-space: normal; font-size: clamp(.68rem, 2.8vw, .76rem); }
+  .action-dock__hint { max-inline-size: none; white-space: normal; font-size: clamp(.68rem, 2.7vw, .75rem); }
   .action-dock__actions {
     flex-wrap: nowrap;
     justify-content: center;
@@ -166,12 +188,28 @@
     flex: 1 1 0;
     min-inline-size: max-content;
     min-block-size: 2.6rem;
-    padding: .5rem .82rem;
-    font-size: clamp(.78rem, 3.2vw, .86rem);
+    padding: .5rem .85rem;
+    font-size: clamp(.8rem, 3.3vw, .88rem);
   }
-  .camera-controls { inset: 43% .45rem auto auto; gap: .26rem; }
-  .camera-controls__button { min-inline-size: 2.1rem; min-block-size: 2.1rem; padding: .36rem; }
-  .board-view--flat .board-view__markers { inset: 5.2rem .4rem 8.2rem; gap: .18rem; }
+  .camera-controls {
+    inset: 3.85rem .42rem auto auto;
+    translate: none;
+    gap: .22rem;
+    padding: .22rem;
+    border-radius: .72rem;
+    border: 1px solid #63806e48;
+    background: #0e1d18b8;
+    backdrop-filter: blur(8px);
+  }
+  .camera-controls__button {
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    padding: .32rem;
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+  }
+  .board-view--flat .board-view__markers { inset: 3.9rem .35rem 8.8rem; gap: .18rem; }
 }
 
 @media (max-width: 575px) {
@@ -261,9 +299,10 @@
   .site-header__mark { padding: .34rem; }
   .site-header__tools .button {
     flex: 1 0 auto;
-    padding: .42rem;
-    min-inline-size: 2.2rem;
-    min-block-size: 2.2rem;
+    padding: .34rem;
+    min-inline-size: 2.15rem;
+    min-block-size: 2.1rem;
+    border-radius: .46rem;
   }
   .button--header .button__label { display: none; }
   .site-header__brand { gap: .38rem; }
@@ -273,16 +312,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .board-view { min-block-size: calc(100dvh - 5.1rem); padding: .38rem .4rem calc(.42rem + env(safe-area-inset-bottom, 0px)); gap: .34rem; }
+  .board-view { min-block-size: 0; padding: .38rem .42rem calc(.48rem + env(safe-area-inset-bottom, 0px)); gap: .34rem; }
   .player-corners { gap: .28rem; }
   .player-corner { padding: .26rem .42rem .26rem .26rem; gap: .32rem; border-radius: .68rem; }
   .player-corner__thumb { inline-size: 1.65rem; }
   .player-corner__stat--cash { display: none; }
-  .camera-controls { inset: 42% .35rem auto auto; gap: .22rem; }
-  .camera-controls__button { min-inline-size: 2rem; min-block-size: 2rem; padding: .32rem; }
+  .camera-controls { inset: 3.65rem .38rem auto auto; gap: .2rem; padding: .18rem; }
+  .camera-controls__button { min-inline-size: 1.9rem; min-block-size: 1.9rem; padding: .28rem; }
   .tile-marker { padding: .16rem .28rem; }
-  .board-view--flat { min-block-size: max(25rem, 60dvh); }
-  .board-view--flat .board-view__markers { inset: 5.1rem .3rem 8.1rem; gap: .16rem; }
+  .board-view--flat .board-view__markers { inset: 3.7rem .3rem 9.2rem; gap: .16rem; }
   .board-view--flat .tile-marker { gap: .12rem; padding: .16rem .18rem; font-size: clamp(.52rem, 2.2cqw, .66rem); }
   .tile-marker--landmark { font-size: clamp(.54rem, 2.3cqw, .66rem); }
   .board-view--flat .tile-marker:not(.tile-marker--landmark) .tile-marker__label, .board-view--flat .tile-marker__owner { display: none; }

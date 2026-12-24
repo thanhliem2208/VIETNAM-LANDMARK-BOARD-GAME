@@ -612,7 +612,7 @@ export function createScene(canvas: HTMLCanvasElement, markers: HTMLButtonElemen
     height = Math.max(1, canvas.clientHeight);
     const aspect = width / height;
     const span = angled
-      ? (width < 600 ? Math.max(20.0, 26.4 / aspect) : Math.max(19.0, 25.0 / aspect))
+      ? (width < 600 ? Math.max(19.0, 22.2 / aspect) : Math.max(19.0, 25.0 / aspect))
       : (width < 600 ? Math.max(16.8, 17.8 / aspect) : Math.max(16.0, 17.2 / aspect));
     camera.left = -span * aspect / 2;
     camera.right = span * aspect / 2;
